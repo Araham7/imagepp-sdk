@@ -1,0 +1,49 @@
+# Publishes the JS packages to npm. Run it from GitHub: Actions → "Publish to npm" → Run workflow.
+# Needs the repository secret NPM_TOKEN (npm granular access token, read and write, @imagepp scope).
+# Already-published versions are skipped, so running it again is safe.
+name: Publish to npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run (check only, publish nothing)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write # npm provenance
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - run: npm install
+      - run: npm test
+      - name: Publish (js first: the others depend on it)
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          DRY: ${{ inputs.dry_run }}
+        run: |
+          set -e
+          if [ -z "$NODE_AUTH_TOKEN" ]; then echo "::error::Secret NPM_TOKEN is missing"; exit 1; fi
+          for pkg in js node react cli; do
+            name=$(node -p "require('./packages/$pkg/package.json').name")
+            ver=$(node -p "require('./packages/$pkg/package.json').version")
+            if npm view "$name@$ver" version >/dev/null 2>&1; then
+              echo "✓ $name@$ver already on npm, skipping"
+              continue
+            fi
+            if [ "$DRY" = "true" ]; then
+              npm publish -w "packages/$pkg" --access public --dry-run
+            else
+              npm publish -w "packages/$pkg" --access public --provenance
+              echo "✓ published $name@$ver"
+            fi
+          done
