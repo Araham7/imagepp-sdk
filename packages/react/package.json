@@ -1,0 +1,46 @@
+{
+  "name": "@imagepp/react",
+  "version": "0.1.0",
+  "description": "imagepp images in React: <Image> with srcset, AVIF/WebP, lazy loading and blurred placeholders; <Avatar> with face crop and initials fallback.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "dependencies": {
+    "@imagepp/js": "^0.1.0"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "keywords": [
+    "imagepp",
+    "react",
+    "image",
+    "avatar",
+    "srcset",
+    "lazy",
+    "placeholder"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Araham7/imagepp-sdk.git",
+    "directory": "packages/react"
+  },
+  "homepage": "https://github.com/Araham7/imagepp-sdk/tree/main/packages/react#readme",
+  "bugs": "https://github.com/Araham7/imagepp-sdk/issues",
+  "author": "Araham Abeddin",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=18.17"
+  }
+}

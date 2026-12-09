@@ -1,0 +1,37 @@
+/**
+ * What the imagepp API returns for an image (GET /api/v1/images/:id, upload, ...).
+ * @typedef {Object} ImageRecord
+ * @property {string} id
+ * @property {string} url latest version: /img/<id> (short browser cache)
+ * @property {string} versionUrl this exact version: /img/v<n>/<id> (cached for a year)
+ * @property {number} version
+ * @property {"jpeg" | "png" | "webp" | string} format
+ * @property {string} mime
+ * @property {number} width
+ * @property {number} height
+ * @property {number} bytes
+ * @property {string} originalName
+ * @property {number} createdAt
+ * @property {number} updatedAt
+ * @property {"public" | "private"} access
+ * @property {string} folder
+ * @property {string[]} tags
+ * @property {Record<string, string>} context
+ * @property {string} [hash] sha256 of the stored bytes
+ * @property {string} [placeholder] tiny blurred preview, a data: URI
+ * @property {number} [deletedAt] set when the image is in the trash
+ * @property {number} [purgeAt] trash listing only
+ * @property {string[]} [duplicateOf] upload responses
+ * @property {boolean} [reused]
+ * @property {{ transformation: string, url: string, status: string }[]} [eager]
+ */
+
+/**
+ * @typedef {Object} ImageList
+ * @property {number} total
+ * @property {number} count
+ * @property {number} limit
+ * @property {number} offset
+ * @property {ImageRecord[]} images
+ */
+export {};

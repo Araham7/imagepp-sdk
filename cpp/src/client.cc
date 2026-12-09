@@ -1,0 +1,358 @@
+#include "imagepp/client.hpp"
+
+#include <openssl/evp.h>
+#include <openssl/hmac.h>
+
+#include <chrono>
+#include <cstdlib>
+#include <regex>
+
+namespace imagepp {
+
+namespace {
+
+std::string hmacSha256(const std::string &key, const std::string &data) {
+    unsigned char out[EVP_MAX_MD_SIZE];
+    unsigned int len = 0;
+    HMAC(EVP_sha256(), key.data(), static_cast<int>(key.size()), reinterpret_cast<const unsigned char *>(data.data()), data.size(),
+         out, &len);
+    return std::string(reinterpret_cast<char *>(out), len);
+}
+
+std::string base64url(const std::string &in) {
+    static const char *abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    std::string out;
+    std::size_t i = 0;
+    for (; i + 2 < in.size(); i += 3) {
+        unsigned v = (unsigned char)in[i] << 16 | (unsigned char)in[i + 1] << 8 | (unsigned char)in[i + 2];
+        out += abc[v >> 18 & 63];
+        out += abc[v >> 12 & 63];
+        out += abc[v >> 6 & 63];
+        out += abc[v & 63];
+    }
+    if (i + 1 == in.size()) {
+        unsigned v = (unsigned char)in[i] << 16;
+        out += abc[v >> 18 & 63];
+        out += abc[v >> 12 & 63];
+    } else if (i + 2 == in.size()) {
+        unsigned v = (unsigned char)in[i] << 16 | (unsigned char)in[i + 1] << 8;
+        out += abc[v >> 18 & 63];
+        out += abc[v >> 12 & 63];
+        out += abc[v >> 6 & 63];
+    }
+    return out;
+}
+
+std::string hex(const std::string &in) {
+    static const char *d = "0123456789abcdef";
+    std::string out;
+    for (unsigned char c : in) {
+        out += d[c >> 4];
+        out += d[c & 15];
+    }
+    return out;
+}
+
+std::string pctDecode(const std::string &s) {
+    std::string out;
+    for (std::size_t i = 0; i < s.size(); i++) {
+        if (s[i] == '%' && i + 2 < s.size()) {
+            out += static_cast<char>(std::stoi(s.substr(i + 1, 2), nullptr, 16));
+            i += 2;
+        } else out += s[i];
+    }
+    return out;
+}
+
+std::int64_t nowSeconds() {
+    return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+bool isImageId(const std::string &id) {
+    static const std::regex ok("^[A-Za-z0-9_-]{1,64}$"), version("^v[0-9]+$");
+    return std::regex_match(id, ok) && !std::regex_match(id, version);
+}
+
+std::string join(const std::vector<std::string> &v, const char *sep) {
+    std::string out;
+    for (const auto &s : v) out += (out.empty() ? "" : sep) + s;
+    return out;
+}
+
+std::string path(const std::string &id, const std::string &tx, int version) {
+    if (!isImageId(id)) throw std::invalid_argument("imagepp: \"" + id + "\" is not an image id");
+    if (tx.find('/') != std::string::npos) throw std::invalid_argument("imagepp: transformation can't contain '/'");
+    std::string p;
+    if (version > 0) p += "v" + std::to_string(version) + "/";
+    if (!tx.empty()) p += tx + "/";
+    return p + id;
+}
+
+Image imageOf(const axios::Response &r) { return Image::fromJson(r.data); }
+Json jsonOf(const axios::Response &r) { return r.data; }
+
+}  // namespace
+
+// ------------------------------------------------------------------ signatures
+
+std::string urlMac(const std::string &secret, const std::string &rest, std::int64_t expires) {
+    std::string exp = expires > 0 ? std::to_string(expires) : "";
+    return base64url(hmacSha256(secret, "url:" + exp + ":" + rest)).substr(0, 24);
+}
+
+std::string urlToken(const std::string &appId, const std::string &secret, const std::string &rest, std::int64_t expires) {
+    return "s--" + appId + "." + (expires > 0 ? std::to_string(expires) + "." : "") + urlMac(secret, rest, expires) + "--";
+}
+
+std::string canonicalParams(const std::map<std::string, std::string> &fields) {
+    std::string out;
+    for (const auto &[k, v] : fields) {
+        if (k == "file" || k == "key" || k == "signature") continue;
+        out += (out.empty() ? "" : "&") + k + "=" + v;
+    }
+    return out;
+}
+
+std::string uploadSignature(const std::string &secret, const std::map<std::string, std::string> &fields) {
+    return hex(hmacSha256(secret, "upload:" + canonicalParams(fields)));
+}
+
+Config parseConnectionString(const std::string &url) {
+    static const std::regex re(R"(^imagepp://(?:([^:@/]*):([^@/]*)@)?([^/?#]+)/?(?:\?(.*))?$)");
+    std::smatch m;
+    if (!std::regex_match(url, m, re)) throw std::invalid_argument("IMAGEPP_URL must look like imagepp://appId:secret@host");
+    std::string query = m[4];
+    bool secure = query.find("secure=true") != std::string::npos || query.find("secure=1") != std::string::npos;
+    Config c;
+    c.baseUrl = std::string(secure ? "https://" : "http://") + m[3].str();
+    std::string user = pctDecode(m[1]), pass = pctDecode(m[2]);
+    if (!user.empty() && !pass.empty()) {
+        if (user == "root") c.apiKey = pass;
+        else {
+            c.appId = user;
+            c.secret = pass;
+        }
+    }
+    return c;
+}
+
+Error toError(const axios::Error &e) {
+    if (const auto *r = e.response()) {
+        std::string msg = r->data.isObject() && r->data["error"].isString() ? r->data["error"].asString() : "HTTP " + std::to_string(r->status);
+        return Error(msg, r->status, r->data);
+    }
+    return Error(std::string("imagepp: ") + e.what() + " (" + e.code() + ")", 0);
+}
+
+// ------------------------------------------------------------------ Image
+
+Image Image::fromJson(const Json &j) {
+    Image i;
+    i.raw = j;
+    auto s = [&](const char *k) { return j[k].isString() ? j[k].asString() : std::string(); };
+    i.id = s("id");
+    i.url = s("url");
+    i.versionUrl = s("versionUrl");
+    i.format = s("format");
+    i.mime = s("mime");
+    i.folder = s("folder");
+    i.access = s("access");
+    i.originalName = s("originalName");
+    i.placeholder = s("placeholder");
+    i.hash = s("hash");
+    i.version = j["version"].asInt();
+    i.width = j["width"].asInt();
+    i.height = j["height"].asInt();
+    i.bytes = j["bytes"].asInt64();
+    i.createdAt = j["createdAt"].asInt64();
+    i.updatedAt = j["updatedAt"].asInt64();
+    i.deletedAt = j["deletedAt"].asInt64();
+    i.reused = j["reused"].asBool();
+    for (const auto &t : j["tags"]) i.tags.push_back(t.asString());
+    for (const auto &d : j["duplicateOf"]) i.duplicateOf.push_back(d.asString());
+    if (j["context"].isObject())
+        for (const auto &k : j["context"].getMemberNames()) i.context[k] = j["context"][k].asString();
+    return i;
+}
+
+// ------------------------------------------------------------------ Client
+
+Client::Client(Config c) {
+    if (!c.url.empty()) {
+        Config p = parseConnectionString(c.url);
+        if (c.baseUrl.empty()) c.baseUrl = p.baseUrl;
+        if (c.appId.empty()) c.appId = p.appId;
+        if (c.secret.empty()) c.secret = p.secret;
+        if (c.apiKey.empty()) c.apiKey = p.apiKey;
+    }
+    while (!c.baseUrl.empty() && c.baseUrl.back() == '/') c.baseUrl.pop_back();
+    if (c.baseUrl.rfind("http://", 0) != 0 && c.baseUrl.rfind("https://", 0) != 0)
+        throw std::invalid_argument("imagepp: set IMAGEPP_URL, or Config::url / Config::baseUrl");
+    base_ = c.baseUrl;
+    appId_ = c.appId;
+    secret_ = c.secret;
+    apiKey_ = c.apiKey;
+    timeoutMs_ = c.timeoutMs;
+}
+
+Client Client::fromEnv() {
+    const char *u = std::getenv("IMAGEPP_URL");
+    if (!u || !*u) throw std::invalid_argument("imagepp: IMAGEPP_URL is not set");
+    return Client(Config{.url = u});
+}
+
+axios::Pairs Client::authHeaders() const {
+    if (!appId_.empty() && !secret_.empty()) return {{"Authorization", "Bearer " + appId_ + ":" + secret_}};
+    if (!apiKey_.empty()) return {{"Authorization", "Bearer " + apiKey_}};
+    return {};
+}
+
+axios::Config Client::cfg() const {
+    axios::Config c;
+    c.headers = authHeaders();
+    c.timeout = timeoutMs_;
+    return c;
+}
+
+std::map<std::string, std::string> Client::uploadFields(const UploadOptions &o) const {
+    std::map<std::string, std::string> f;
+    if (!o.id.empty()) f["id"] = o.id;
+    if (o.folder) f["folder"] = *o.folder;
+    if (!o.tags.empty()) f["tags"] = join(o.tags, ",");
+    if (!o.context.empty()) {
+        Json ctx(::Json::objectValue);
+        for (const auto &[k, v] : o.context) ctx[k] = v;
+        f["context"] = axios::stringify(ctx);
+    }
+    if (!o.access.empty()) f["access"] = o.access;
+    if (!o.preset.empty()) f["preset"] = o.preset;
+    if (!o.eager.empty()) f["eager"] = join(o.eager, "|");
+    if (!o.onDuplicate.empty()) f["onDuplicate"] = o.onDuplicate;
+    return f;
+}
+
+Pending<Image> Client::postUpload(axios::Multipart mp) const {
+    return {axios::post(base_ + "/api/v1/upload", std::move(mp), cfg()), imageOf};
+}
+
+Pending<Image> Client::upload(const std::string &filePath, const UploadOptions &o) const {
+    axios::Multipart mp;
+    for (const auto &[k, v] : uploadFields(o)) mp.fields.emplace_back(k, v);
+    mp.files.push_back(axios::File{.path = filePath, .field = "file"});
+    return postUpload(std::move(mp));
+}
+
+Pending<Image> Client::uploadUrl(const std::string &remoteUrl, const UploadOptions &o) const {
+    axios::Multipart mp;
+    for (const auto &[k, v] : uploadFields(o)) mp.fields.emplace_back(k, v);
+    mp.fields.emplace_back("url", remoteUrl);
+    return postUpload(std::move(mp));
+}
+
+Pending<Image> Client::replace(const std::string &id, const std::string &filePath) const {
+    axios::Multipart mp;
+    mp.files.push_back(axios::File{.path = filePath, .field = "file"});
+    return {axios::put(base_ + "/api/v1/images/" + axios::encodeURIComponent(id), std::move(mp), cfg()), imageOf};
+}
+
+Pending<Image> Client::get(const std::string &id) const {
+    return {axios::get(base_ + "/api/v1/images/" + axios::encodeURIComponent(id), cfg()), imageOf};
+}
+
+Pending<ImageList> Client::list(const SearchQuery &q) const {
+    auto c = cfg();
+    auto add = [&](const char *k, const std::string &v) {
+        if (!v.empty()) c.params.emplace_back(k, v);
+    };
+    if (q.folder) c.params.emplace_back("folder", *q.folder);
+    if (q.recursive) add("recursive", "true");
+    add("tag", join(q.tags, ","));
+    add("anyTag", join(q.anyTags, ","));
+    add("format", q.format);
+    add("access", q.access);
+    add("q", q.q);
+    add("hash", q.hash);
+    add("sort", q.sort);
+    add("order", q.order);
+    if (!q.contextKey.empty()) c.params.emplace_back("context." + q.contextKey, q.contextValue);
+    if (q.limit) add("limit", std::to_string(q.limit));
+    if (q.offset) add("offset", std::to_string(q.offset));
+    return {axios::get(base_ + "/api/v1/images", c), [](const axios::Response &r) {
+                ImageList l;
+                l.total = r.data["total"].asInt64();
+                for (const auto &j : r.data["images"]) l.images.push_back(Image::fromJson(j));
+                return l;
+            }};
+}
+
+Pending<Image> Client::update(const std::string &id, const Json &patch) const {
+    return {axios::patch(base_ + "/api/v1/images/" + axios::encodeURIComponent(id), patch, cfg()), imageOf};
+}
+
+Pending<bool> Client::remove(const std::string &id, bool permanent) const {
+    auto c = cfg();
+    if (permanent) c.params.emplace_back("permanent", "true");
+    return {axios::del(base_ + "/api/v1/images/" + axios::encodeURIComponent(id), c), [](const axios::Response &) { return true; }};
+}
+
+Pending<Image> Client::restore(const std::string &id) const {
+    return {axios::post(base_ + "/api/v1/images/" + axios::encodeURIComponent(id) + "/restore", {}, cfg()), imageOf};
+}
+
+Pending<Image> Client::rename(const std::string &id, const std::string &newId) const {
+    return {axios::post(base_ + "/api/v1/images/" + axios::encodeURIComponent(id) + "/rename", axios::obj("id", newId), cfg()), imageOf};
+}
+
+Pending<Image> Client::setAccess(const std::string &id, const std::string &access) const {
+    return {axios::post(base_ + "/api/v1/images/" + axios::encodeURIComponent(id) + "/access", axios::obj("access", access), cfg()),
+            imageOf};
+}
+
+Pending<Json> Client::versions(const std::string &id) const {
+    return {axios::get(base_ + "/api/v1/images/" + axios::encodeURIComponent(id) + "/versions", cfg()), jsonOf};
+}
+
+Pending<Json> Client::bulk(const Json &body) const { return {axios::post(base_ + "/api/v1/images/bulk", body, cfg()), jsonOf}; }
+Pending<Json> Client::folders() const { return {axios::get(base_ + "/api/v1/folders", cfg()), jsonOf}; }
+Pending<Json> Client::tags() const { return {axios::get(base_ + "/api/v1/tags", cfg()), jsonOf}; }
+Pending<Json> Client::purgeCache(const std::string &id) const {
+    return {axios::del(base_ + (id.empty() ? "/api/v1/cache" : "/api/v1/images/" + axios::encodeURIComponent(id) + "/cache"), cfg()),
+            jsonOf};
+}
+Pending<Json> Client::me() const { return {axios::get(base_ + "/api/v1/apps/me", cfg()), jsonOf}; }
+Pending<Json> Client::health() const { return {axios::get(base_ + "/health", axios::Config{.timeout = timeoutMs_}), jsonOf}; }
+
+Pending<Json> Client::request(const std::string &method, const std::string &p, const Json &body) const {
+    axios::Body b;
+    if (!body.isNull()) b = body;
+    return {axios::request(method, base_ + p, b, cfg()), jsonOf};
+}
+
+// ------------------------------------------------------------------ local
+
+std::string Client::url(const std::string &id, const std::string &tx, int version) const {
+    return base_ + "/img/" + path(id, tx, version);
+}
+
+std::string Client::initialsUrl(const std::string &name, const std::string &tx) const {
+    if (name.empty() || name.size() > 100) throw std::invalid_argument("imagepp: name of 1-100 characters");
+    return base_ + "/img/" + (tx.empty() ? "" : tx + "/") + "initials:" + axios::encodeURIComponent(name);
+}
+
+std::string Client::signedUrl(const std::string &id, const UrlOptions &o) const {
+    if (appId_.empty() || secret_.empty()) throw Error("Signing needs an app key (appId + secret)", 0);
+    std::string rest = path(id, o.transformation, o.version);
+    std::int64_t expires = o.expiresIn > 0 ? nowSeconds() + o.expiresIn : 0;
+    return base_ + "/img/" + urlToken(appId_, secret_, rest, expires) + "/" + rest;
+}
+
+std::map<std::string, std::string> Client::signUpload(const UploadOptions &o) const {
+    if (appId_.empty() || secret_.empty()) throw Error("Signing needs an app key (appId + secret)", 0);
+    auto f = uploadFields(o);
+    f["timestamp"] = std::to_string(nowSeconds());
+    f["signature"] = uploadSignature(secret_, f);
+    f["key"] = appId_;
+    return f;
+}
+
+}  // namespace imagepp

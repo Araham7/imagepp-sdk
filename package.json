@@ -1,0 +1,24 @@
+{
+  "name": "imagepp-sdk",
+  "private": true,
+  "description": "Client SDKs for imagepp (plain JavaScript, ES modules): @imagepp/js, @imagepp/node, @imagepp/react, @imagepp/cli (+ a C++ client in cpp/)",
+  "license": "MIT",
+  "workspaces": [
+    "packages/js",
+    "packages/node",
+    "packages/react",
+    "packages/cli"
+  ],
+  "scripts": {
+    "test": "node --test packages/*/test/*.test.js",
+    "format": "prettier --print-width 130 --write \"packages/*/src/*.js\" \"packages/*/test/*.js\""
+  },
+  "devDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "prettier": "^3.3.0"
+  },
+  "engines": {
+    "node": ">=18.17"
+  }
+}

@@ -1,0 +1,646 @@
+import { readFile } from "node:fs/promises";
+import { basename } from "node:path";
+
+import { deliveryPath, imageUrl, initialsUrl } from "@imagepp/js";
+
+import { resolveConfig } from "./config.js";
+import { uploadSignature, urlToken } from "./sign.js";
+
+/** @typedef {import("@imagepp/js").ImageRecord} ImageRecord */
+/** @typedef {import("@imagepp/js").ImageList} ImageList */
+/** @typedef {import("@imagepp/js").TransformOptions} TransformOptions */
+/** @typedef {import("@imagepp/js").UrlOptions} UrlOptions */
+/** @typedef {import("./config.js").ImageppConfig} ImageppConfig */
+/** @typedef {import("./config.js").ResolvedConfig} ResolvedConfig */
+
+/** An error answer from imagepp (or a network failure: status 0). */
+export class ImageppError extends Error {
+  status;
+  body;
+  /**
+   * @param {string} message
+   * @param {number} status
+   * @param {unknown} [body]
+   */
+  constructor(message, status, body) {
+    super(message);
+    this.name = "ImageppError";
+    this.status = status;
+    this.body = body;
+  }
+}
+
+/**
+ * A file path, an http(s) URL (the server downloads it), or the bytes.
+ * @typedef {string | Buffer | Uint8Array | ArrayBuffer | Blob} UploadInput
+ */
+
+/**
+ * @typedef {Object} UploadOptions
+ * @property {string} [id] choose the id (1-64 letters, digits, - _)
+ * @property {string} [folder]
+ * @property {string[]} [tags]
+ * @property {Record<string, string>} [context]
+ * @property {"public" | "private"} [access]
+ * @property {string} [preset] an upload preset's name
+ * @property {(string | TransformOptions)[]} [eager] transformations to render right after upload ("t_avatar", { width: 64 } ...)
+ * @property {"allow" | "reject" | "reuse"} [onDuplicate]
+ * @property {string} [filename] file name shown back (bytes uploads)
+ */
+
+/**
+ * @typedef {Object} SearchQuery
+ * @property {string} [folder]
+ * @property {boolean} [recursive]
+ * @property {string[]} [tags] has all of these
+ * @property {string[]} [anyTags] has at least one of these
+ * @property {"jpeg" | "png" | "webp"} [format]
+ * @property {"public" | "private"} [access]
+ * @property {Record<string, string>} [context] { userId: "42" } (one key)
+ * @property {string} [q] id or file name contains
+ * @property {string} [hash]
+ * @property {number} [minWidth]
+ * @property {number} [maxWidth]
+ * @property {number} [minHeight]
+ * @property {number} [maxHeight]
+ * @property {number} [minBytes]
+ * @property {number} [maxBytes]
+ * @property {number} [createdAfter]
+ * @property {number} [createdBefore]
+ * @property {"created_at" | "updated_at" | "bytes" | "width" | "height" | "id"} [sort]
+ * @property {"asc" | "desc"} [order]
+ * @property {number} [limit]
+ * @property {number} [offset]
+ */
+
+/**
+ * @typedef {Object} ImagePatch
+ * @property {string} [folder]
+ * @property {string[]} [tags]
+ * @property {Record<string, string>} [context]
+ * @property {"public" | "private"} [access]
+ */
+
+/**
+ * @typedef {Object} SignedUrlOptions
+ *   (also every field of UrlOptions)
+ * @property {number} [expiresIn] seconds from now; 0 / undefined = never expires
+ */
+
+/**
+ * @typedef {Object} SignedUpload
+ * @property {string} uploadUrl
+ * @property {Record<string, string>} fields post these together with "file" (multipart/form-data)
+ * @property {number} expiresAt
+ */
+
+/**
+ * @typedef {Object} Preset
+ * @property {string} [name]
+ * @property {string} [folder]
+ * @property {string[]} [tags]
+ * @property {Record<string, string>} [context]
+ * @property {"public" | "private"} [access]
+ * @property {string} [transformation]
+ * @property {string[]} [eager]
+ * @property {"allow" | "reject" | "reuse"} [onDuplicate]
+ * @property {("jpeg" | "png" | "webp")[]} [allowedFormats]
+ * @property {number} [maxBytes]
+ * @property {boolean} [unsigned]
+ */
+
+/**
+ * @typedef {Object} App
+ * @property {string} id
+ * @property {string} name
+ * @property {("upload" | "read" | "write" | "admin")[]} permissions
+ * @property {number} createdAt
+ * @property {number} lastUsedAt
+ * @property {boolean} active
+ * @property {number} [revokedAt]
+ * @property {string} [secret] only when created / rotated
+ * @property {string} [connectionString]
+ */
+
+function txText(t) {
+  return typeof t === "string" ? t : deliveryPath("x", { transformation: t }).replace(/\/x$/, "");
+}
+
+const now = () => Math.floor(Date.now() / 1000);
+
+/**
+ * The imagepp API from Node (server side: it holds your app secret).
+ *
+ *   const imagepp = new Imagepp();                     // reads IMAGEPP_URL
+ *   const img = await imagepp.upload("./me.jpg", { folder: "avatars", tags: ["user"] });
+ *   imagepp.url(img.id, { transformation: { width: 96, height: 96, crop: "thumb", gravity: "face", radius: "max" } });
+ *   imagepp.signedUrl(img.id, { transformation: "w_200", expiresIn: 600 });
+ */
+export class Imagepp {
+  config;
+
+  /**
+   * @param {ImageppConfig} [config={}]
+   */
+  constructor(config = {}) {
+    this.config = resolveConfig(config);
+  }
+
+  get baseUrl() {
+    return this.config.baseUrl;
+  }
+
+  // ------------------------------------------------------------------ plumbing
+
+  authHeader() {
+    const { appId, secret, apiKey } = this.config;
+    if (appId && secret) return { Authorization: `Bearer ${appId}:${secret}` };
+    if (apiKey) return { Authorization: `Bearer ${apiKey}` };
+    return {};
+  }
+
+  /**
+   * Any API call: imagepp.request("GET", "/api/v1/images", { query: { limit: 5 } })
+   * @param {string} method
+   * @param {string} path
+   * @param {{ query?: Record<string, string | number | boolean | undefined>, json?: unknown, form?: FormData, auth?: boolean }} [o={}]
+   * @returns {Promise<T>}
+   */
+  async request(method, path, o = {}) {
+    const url = new URL(this.config.baseUrl + path);
+    for (const [k, v] of Object.entries(o.query ?? {})) if (v !== undefined && v !== "") url.searchParams.set(k, String(v));
+    const headers = { Accept: "application/json", ...(o.auth === false ? {} : this.authHeader()) };
+    let body;
+    if (o.json !== undefined) {
+      headers["Content-Type"] = "application/json";
+      body = JSON.stringify(o.json);
+    } else if (o.form) {
+      body = o.form;
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), this.config.timeoutMs);
+    let res;
+    try {
+      res = await this.config.fetch(url, { method, headers, body, signal: ctrl.signal });
+    } catch (e) {
+      const err = e;
+      throw new ImageppError(
+        err.name === "AbortError" ? `imagepp: timed out after ${this.config.timeoutMs} ms` : `imagepp: ${err.message}`,
+        0,
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+    if (res.status === 204) return undefined;
+    const text = await res.text();
+    let data = text;
+    try {
+      data = text ? JSON.parse(text) : undefined;
+    } catch {
+      /* not JSON */
+    }
+    if (!res.ok) {
+      const msg = data?.error ?? `HTTP ${res.status}`;
+      throw new ImageppError(msg, res.status, data);
+    }
+    return data;
+  }
+
+  async toBlob(input, filename) {
+    if (typeof input === "string") {
+      const bytes = await readFile(input);
+      return { blob: new Blob([new Uint8Array(bytes)]), name: filename ?? basename(input) };
+    }
+    if (input instanceof Blob) return { blob: input, name: filename ?? (input.name || "upload") };
+    const view =
+      input instanceof ArrayBuffer ? new Uint8Array(input) : new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+    return { blob: new Blob([new Uint8Array(view)]), name: filename ?? "upload" };
+  }
+
+  uploadFields(o) {
+    const f = {};
+    if (o.id) f.id = o.id;
+    if (o.folder !== undefined) f.folder = o.folder;
+    if (o.tags?.length) f.tags = o.tags.join(",");
+    if (o.context) f.context = JSON.stringify(o.context);
+    if (o.access) f.access = o.access;
+    if (o.preset) f.preset = o.preset;
+    if (o.eager?.length) f.eager = o.eager.map(txText).join("|");
+    if (o.onDuplicate) f.onDuplicate = o.onDuplicate;
+    return f;
+  }
+
+  // ------------------------------------------------------------------ images
+
+  /**
+   * Upload a file path, an http(s) URL (the server fetches it) or bytes.
+   * @param {UploadInput} input
+   * @param {UploadOptions} [o={}]
+   * @returns {Promise<ImageRecord>}
+   */
+  async upload(input, o = {}) {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(this.uploadFields(o))) form.append(k, v);
+    if (typeof input === "string" && /^https?:\/\//i.test(input)) {
+      form.append("url", input);
+    } else {
+      const { blob, name } = await this.toBlob(input, o.filename);
+      form.append("file", blob, name);
+    }
+    return this.request("POST", "/api/v1/upload", { form });
+  }
+
+  /**
+   * New version of an image (the old one stays in its history).
+   * @param {string} id
+   * @param {Exclude<UploadInput, string> | string} input
+   * @param {string} [filename]
+   * @returns {Promise<ImageRecord>}
+   */
+  async replace(id, input, filename) {
+    const { blob, name } = await this.toBlob(input, filename);
+    const form = new FormData();
+    form.append("file", blob, name);
+    return this.request("PUT", `/api/v1/images/${encodeURIComponent(id)}`, { form });
+  }
+
+  /**
+   * @param {string} id
+   * @returns {Promise<ImageRecord>}
+   */
+  get(id) {
+    return this.request("GET", `/api/v1/images/${encodeURIComponent(id)}`);
+  }
+
+  /**
+   * List / search (newest first by default).
+   * @param {SearchQuery} [q={}]
+   * @returns {Promise<ImageList>}
+   */
+  list(q = {}) {
+    const query = {
+      folder: q.folder,
+      recursive: q.recursive ? "true" : undefined,
+      tag: q.tags?.join(","),
+      anyTag: q.anyTags?.join(","),
+      format: q.format,
+      access: q.access,
+      q: q.q,
+      hash: q.hash,
+      minWidth: q.minWidth,
+      maxWidth: q.maxWidth,
+      minHeight: q.minHeight,
+      maxHeight: q.maxHeight,
+      minBytes: q.minBytes,
+      maxBytes: q.maxBytes,
+      createdAfter: q.createdAfter,
+      createdBefore: q.createdBefore,
+      sort: q.sort,
+      order: q.order,
+      limit: q.limit,
+      offset: q.offset,
+    };
+    const ctx = Object.entries(q.context ?? {});
+    if (ctx.length > 1) throw new RangeError("search: one context key at a time");
+    if (ctx[0]) query[`context.${ctx[0][0]}`] = ctx[0][1];
+    return this.request("GET", "/api/v1/images", { query });
+  }
+
+  /**
+   * @param {SearchQuery} [q={}]
+   * @returns {Promise<ImageList>}
+   */
+  search(q = {}) {
+    return this.list(q);
+  }
+
+  /**
+   * Every match, page by page: for await (const img of imagepp.all({ folder: "avatars" })) ...
+   * @param {SearchQuery} [q={}]
+   * @returns {AsyncGenerator<ImageRecord>}
+   */
+  async *all(q = {}) {
+    const limit = 100;
+    for (let offset = 0; ; offset += limit) {
+      const page = await this.list({ ...q, limit, offset });
+      for (const img of page.images) yield img;
+      if (page.images.length < limit) return;
+    }
+  }
+
+  /**
+   * @param {string} id
+   * @param {ImagePatch} patch
+   * @returns {Promise<ImageRecord>}
+   */
+  update(id, patch) {
+    return this.request("PATCH", `/api/v1/images/${encodeURIComponent(id)}`, { json: patch });
+  }
+
+  /**
+   * @param {{ ids: string[], folder?: string, addTags?: string[], removeTags?: string[], access?: "public" | "private" }} o
+   * @returns {Promise<{ updated: number, missing: string[] }>}
+   */
+  bulk(o) {
+    return this.request("POST", "/api/v1/images/bulk", { json: o });
+  }
+
+  /**
+   * Into the trash (restorable), or for good with { permanent: true }.
+   * @param {string} id
+   * @param {{ permanent?: boolean }} [o={}]
+   * @returns {Promise<void>}
+   */
+  async delete(id, o = {}) {
+    await this.request("DELETE", `/api/v1/images/${encodeURIComponent(id)}`, {
+      query: { permanent: o.permanent ? "true" : undefined },
+    });
+  }
+
+  /**
+   * @param {string} id
+   * @returns {Promise<ImageRecord>}
+   */
+  restore(id) {
+    return this.request("POST", `/api/v1/images/${encodeURIComponent(id)}/restore`);
+  }
+
+  /**
+   * @param {{ limit?: number, offset?: number }} [o={}]
+   * @returns {Promise<ImageList & { retentionDays: number }>}
+   */
+  trash(o = {}) {
+    return this.request("GET", "/api/v1/trash", { query: o });
+  }
+
+  /**
+   * @returns {Promise<{ removed: number }>}
+   */
+  emptyTrash() {
+    return this.request("DELETE", "/api/v1/trash");
+  }
+
+  /**
+   * @param {string} id
+   * @returns {Promise<{ id: string, current: number, versions: { version: number, current: boolean, url: string, format: string, width: number, height: number, bytes: number, createdAt: number }[] }>}
+   */
+  versions(id) {
+    return this.request("GET", `/api/v1/images/${encodeURIComponent(id)}/versions`);
+  }
+
+  /**
+   * @param {string} id
+   * @param {number} version
+   * @returns {Promise<ImageRecord>}
+   */
+  restoreVersion(id, version) {
+    return this.request("POST", `/api/v1/images/${encodeURIComponent(id)}/versions/${version}/restore`);
+  }
+
+  /**
+   * @param {string} id
+   * @param {number} version
+   * @returns {Promise<void>}
+   */
+  async deleteVersion(id, version) {
+    await this.request("DELETE", `/api/v1/images/${encodeURIComponent(id)}/versions/${version}`);
+  }
+
+  /**
+   * @param {string} id
+   * @param {string} newId
+   * @returns {Promise<ImageRecord>}
+   */
+  rename(id, newId) {
+    return this.request("POST", `/api/v1/images/${encodeURIComponent(id)}/rename`, { json: { id: newId } });
+  }
+
+  /**
+   * @param {string} id
+   * @param {"public" | "private"} access
+   * @returns {Promise<ImageRecord>}
+   */
+  setAccess(id, access) {
+    return this.request("POST", `/api/v1/images/${encodeURIComponent(id)}/access`, { json: { access } });
+  }
+
+  /**
+   * @param {string} id
+   * @returns {Promise<ImageRecord[]>}
+   */
+  async duplicates(id) {
+    const r = await this.request("GET", `/api/v1/images/${encodeURIComponent(id)}/duplicates`);
+    return r.duplicates;
+  }
+
+  /**
+   * @param {string} [prefix]
+   * @returns {Promise<{ topLevelImages: number, folders: { path: string, images: number, total: number }[] }>}
+   */
+  folders(prefix) {
+    return this.request("GET", "/api/v1/folders", { query: { prefix } });
+  }
+
+  /**
+   * @param {string} from
+   * @param {string} to
+   * @returns {Promise<{ from: string, to: string, moved: number }>}
+   */
+  moveFolder(from, to) {
+    return this.request("POST", "/api/v1/folders/move", { json: { from, to } });
+  }
+
+  /**
+   * @returns {Promise<{ tag: string, images: number }[]>}
+   */
+  async tags() {
+    return (await this.request("GET", "/api/v1/tags")).tags;
+  }
+
+  // ------------------------------------------------------------------ cache
+
+  /**
+   * One image's cached transformations, or (admin) the whole cache.
+   * @param {string} [id]
+   * @returns {Promise<{ removed: number }>}
+   */
+  purgeCache(id) {
+    return this.request("DELETE", id ? `/api/v1/images/${encodeURIComponent(id)}/cache` : "/api/v1/cache");
+  }
+
+  /**
+   * @returns {Promise<Record<string, number | boolean>>}
+   */
+  cacheStats() {
+    return this.request("GET", "/api/v1/cache/stats");
+  }
+
+  // ------------------------------------------------------------------ presets + named transformations (admin)
+
+  /**
+   * @returns {Promise<Preset[]>}
+   */
+  async presets() {
+    return (await this.request("GET", "/api/v1/presets")).presets;
+  }
+  /**
+   * @param {string} name
+   * @returns {Promise<Preset>}
+   */
+  getPreset(name) {
+    return this.request("GET", `/api/v1/presets/${encodeURIComponent(name)}`);
+  }
+  /**
+   * @param {string} name
+   * @param {Preset} p
+   * @returns {Promise<Preset>}
+   */
+  savePreset(name, p) {
+    const { name: _ignored, ...settings } = p;
+    return this.request("PUT", `/api/v1/presets/${encodeURIComponent(name)}`, { json: settings });
+  }
+  /**
+   * @param {string} name
+   * @returns {Promise<void>}
+   */
+  async deletePreset(name) {
+    await this.request("DELETE", `/api/v1/presets/${encodeURIComponent(name)}`);
+  }
+
+  /**
+   * @returns {Promise<{ name: string, transformation: string, allowUnsigned: boolean }[]>}
+   */
+  async transforms() {
+    return (await this.request("GET", "/api/v1/transforms")).transforms;
+  }
+  /**
+   * @param {string} name
+   * @param {string | TransformOptions} t
+   * @param {{ allowUnsigned?: boolean }} [o={}]
+   * @returns {Promise<{ name: string, transformation: string, allowUnsigned: boolean }>}
+   */
+  saveTransform(name, t, o = {}) {
+    return this.request("PUT", `/api/v1/transforms/${encodeURIComponent(name)}`, {
+      json: { transformation: txText(t), allowUnsigned: o.allowUnsigned ?? true },
+    });
+  }
+  /**
+   * @param {string} name
+   * @returns {Promise<void>}
+   */
+  async deleteTransform(name) {
+    await this.request("DELETE", `/api/v1/transforms/${encodeURIComponent(name)}`);
+  }
+
+  // ------------------------------------------------------------------ apps, audit, health
+
+  /**
+   * @returns {Promise<{ id: string, name: string, root: boolean, permissions: string[] }>}
+   */
+  me() {
+    return this.request("GET", "/api/v1/apps/me");
+  }
+  /**
+   * @param {string} name
+   * @param {App["permissions"]} permissions
+   * @returns {Promise<App>}
+   */
+  createApp(name, permissions) {
+    return this.request("POST", "/api/v1/apps", { json: { name, permissions } });
+  }
+  /**
+   * @returns {Promise<App[]>}
+   */
+  async apps() {
+    return (await this.request("GET", "/api/v1/apps")).apps;
+  }
+  /**
+   * @param {string} id
+   * @param {{ name?: string, permissions?: App["permissions"] }} o
+   * @returns {Promise<App>}
+   */
+  updateApp(id, o) {
+    return this.request("PATCH", `/api/v1/apps/${encodeURIComponent(id)}`, { json: o });
+  }
+  /**
+   * @param {string} id
+   * @returns {Promise<App>}
+   */
+  rotateApp(id) {
+    return this.request("POST", `/api/v1/apps/${encodeURIComponent(id)}/rotate`);
+  }
+  /**
+   * @param {string} id
+   * @returns {Promise<App>}
+   */
+  revokeApp(id) {
+    return this.request("DELETE", `/api/v1/apps/${encodeURIComponent(id)}`);
+  }
+  /**
+   * @param {{ limit?: number, offset?: number, action?: string, actor?: string }} [o={}]
+   * @returns {Promise<{ total: number, entries: { id: number, at: number, actor: string, action: string, target: string, ip: string, detail?: unknown }[] }>}
+   */
+  audit(o = {}) {
+    return this.request("GET", "/api/v1/audit", { query: o });
+  }
+  /**
+   * @returns {Promise<Record<string, unknown>>}
+   */
+  health() {
+    return this.request("GET", "/health", { auth: false });
+  }
+
+  // ------------------------------------------------------------------ URLs + signing (local, no request)
+
+  /**
+   * @param {string} id
+   * @param {UrlOptions} [o={}]
+   * @returns {string}
+   */
+  url(id, o = {}) {
+    return imageUrl(this.config.baseUrl, id, o);
+  }
+
+  /**
+   * @param {string} name
+   * @param {string | TransformOptions} [t]
+   * @returns {string}
+   */
+  initialsUrl(name, t) {
+    return initialsUrl(this.config.baseUrl, name, t);
+  }
+
+  needSecret() {
+    const { appId, secret } = this.config;
+    if (!appId || !secret) throw new ImageppError("Signing needs an app key (appId + secret): create one with createApp()", 0);
+    return { appId, secret };
+  }
+
+  /**
+   * Signed (optionally expiring) URL, computed here with your app secret.
+   * @param {string} id
+   * @param {SignedUrlOptions} [o={}]
+   * @returns {string}
+   */
+  signedUrl(id, o = {}) {
+    const { appId, secret } = this.needSecret();
+    const rest = deliveryPath(id, o);
+    const expires = o.expiresIn ? now() + Math.floor(o.expiresIn) : 0;
+    return `${this.config.baseUrl}/img/${urlToken(appId, secret, rest, expires)}/${rest}`;
+  }
+
+  /**
+   * Fields for a browser to upload straight to imagepp (your secret stays here).
+   * Everything you pass is signed: the browser can't change the id, folder, ... Send them with "file".
+   * @param {Omit<UploadOptions, "filename">} [o={}]
+   * @param {*} [ttlSeconds=3600]
+   * @returns {SignedUpload}
+   */
+  signUpload(o = {}, ttlSeconds = 3600) {
+    const { appId, secret } = this.needSecret();
+    const fields = { ...this.uploadFields(o), timestamp: String(now()) };
+    fields.signature = uploadSignature(secret, fields);
+    fields.key = appId;
+    return { uploadUrl: `${this.config.baseUrl}/api/v1/upload`, fields, expiresAt: now() + ttlSeconds };
+  }
+}
