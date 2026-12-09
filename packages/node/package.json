@@ -1,0 +1,41 @@
+{
+  "name": "@imagepp/node",
+  "version": "0.1.0",
+  "description": "imagepp for Node.js: upload, search, organize, sign URLs and browser uploads. Typed, no dependencies besides @imagepp/js.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@imagepp/js": "^0.1.0"
+  },
+  "keywords": [
+    "imagepp",
+    "image",
+    "upload",
+    "cloudinary",
+    "avatar",
+    "sdk"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Araham7/imagepp-sdk.git",
+    "directory": "packages/node"
+  },
+  "homepage": "https://github.com/Araham7/imagepp-sdk/tree/main/packages/node#readme",
+  "bugs": "https://github.com/Araham7/imagepp-sdk/issues",
+  "author": "Araham Abeddin",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=18.17"
+  }
+}

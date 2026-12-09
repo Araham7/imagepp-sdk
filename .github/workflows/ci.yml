@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  js:
+    name: JavaScript packages (Node ${{ matrix.node }})
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        node: [18, 20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+
+  live:
+    name: Everything against a real imagepp server
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake pkg-config \
+            libdrogon-dev libtrantor-dev libjsoncpp-dev uuid-dev zlib1g-dev libbrotli-dev libc-ares-dev \
+            libssl-dev libsodium-dev libcrypt-dev libhiredis-dev libsqlite3-dev libpq-dev libmariadb-dev \
+            libyaml-cpp-dev libvips-dev libheif-plugin-aomenc libcurl4-openssl-dev fonts-dejavu-core
+
+      - name: Build Express++, vipspp, axiospp and the imagepp server
+        run: |
+          for r in expresspp vipspp axiospp; do
+            git clone --depth 1 https://github.com/Araham7/$r /tmp/$r
+            U=$(echo $r | tr a-z A-Z)
+            cmake -S /tmp/$r -B /tmp/$r/build -DCMAKE_BUILD_TYPE=Release -D${U}_BUILD_TESTS=OFF -D${U}_BUILD_EXAMPLES=OFF
+            cmake --build /tmp/$r/build -j"$(nproc)"
+            sudo cmake --install /tmp/$r/build
+          done
+          git clone --depth 1 https://github.com/Araham7/imagepp /tmp/imagepp
+          cmake -S /tmp/imagepp -B /tmp/imagepp/build -DCMAKE_BUILD_TYPE=Release -DIMAGEPP_BUILD_TESTS=OFF
+          cmake --build /tmp/imagepp/build -j"$(nproc)"
+
+      - name: JavaScript packages vs the server
+        run: |
+          npm install --no-audit --no-fund
+          IMAGEPP_BIN=/tmp/imagepp/build/imagepp IMAGEPP_FIXTURES=/tmp/imagepp/tests/fixtures npm test
+
+      - name: C++ client (build, signature vectors, then vs the server)
+        run: |
+          cmake -S cpp -B cpp/build
+          cmake --build cpp/build -j"$(nproc)"
+          D=$(mktemp -d); K=$(openssl rand -hex 32)
+          (cd $D && PORT=4777 API_KEY=$K MASTER_SECRET=$(openssl rand -hex 32) STORAGE_ROOT=$D/s DB_PATH=$D/db TMP_DIR=$D/t /tmp/imagepp/build/imagepp &)
+          for i in $(seq 1 30); do curl -fs localhost:4777/health && break; sleep 0.5; done
+          IMAGEPP_TEST_URL=imagepp://root:$K@127.0.0.1:4777 IMAGEPP_FIXTURES=/tmp/imagepp/tests/fixtures ./cpp/build/imagepp_client_tests

@@ -1,0 +1,39 @@
+{
+  "name": "@imagepp/js",
+  "version": "0.1.0",
+  "description": "Build imagepp image URLs: transformations, srcset, initials avatars. Browser + Node, no dependencies.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "keywords": [
+    "imagepp",
+    "image",
+    "cloudinary",
+    "avatar",
+    "cdn",
+    "resize"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Araham7/imagepp-sdk.git",
+    "directory": "packages/js"
+  },
+  "homepage": "https://github.com/Araham7/imagepp-sdk/tree/main/packages/js#readme",
+  "bugs": "https://github.com/Araham7/imagepp-sdk/issues",
+  "author": "Araham Abeddin",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=18.17"
+  }
+}

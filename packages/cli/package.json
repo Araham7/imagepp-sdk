@@ -1,0 +1,39 @@
+{
+  "name": "@imagepp/cli",
+  "version": "0.1.0",
+  "description": "imagepp from the terminal: upload folders, search, organize, sign URLs, back up everything.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "imagepp": "./src/cli.js"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@imagepp/node": "^0.1.0"
+  },
+  "keywords": [
+    "imagepp",
+    "cli",
+    "image",
+    "upload",
+    "backup"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Araham7/imagepp-sdk.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/Araham7/imagepp-sdk/tree/main/packages/cli#readme",
+  "bugs": "https://github.com/Araham7/imagepp-sdk/issues",
+  "author": "Araham Abeddin",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=18.17"
+  }
+}

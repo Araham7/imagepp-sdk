@@ -1,0 +1,426 @@
+#!/usr/bin/env node
+/**
+ * imagepp — the imagepp server from your terminal.
+ *
+ *   export IMAGEPP_URL=imagepp://ak_...:<secret>@img.example.com?secure=true
+ *   imagepp upload ./photos/*.jpg --folder avatars --tags user
+ *   imagepp list --folder avatars --tag user
+ *   imagepp url <id> -t w_96,h_96,c_thumb,g_face,r_max --sign --expires 600
+ *   imagepp backup ./backup
+ */
+import { mkdir, readdir, stat, writeFile, access } from "node:fs/promises";
+import { join, extname } from "node:path";
+import { parseArgs } from "node:util";
+
+import { Imagepp, ImageppError } from "@imagepp/node";
+
+const VERSION = "0.1.0";
+
+const HELP = `imagepp ${VERSION} — talk to an imagepp server
+
+Usage: imagepp <command> [options]
+
+Images
+  upload <file|dir|url>...   upload files (dirs: every .jpg/.jpeg/.png/.webp inside)
+       --folder f --tags a,b --access private --preset p --id x --eager t_avatar --on-duplicate reuse
+  list | search              --folder f --recursive --tag a,b --any-tag a,b --format png --q text
+                             --sort bytes --order asc --limit 20 --offset 0
+  info <id>                  details of one image
+  update <id>                --folder f --tags a,b --access public|private
+  move <id>... --folder f    move images (bulk)
+  tag <id>... --add a,b --remove c
+  delete <id>... [--permanent]
+  restore <id>               take it out of the trash
+  trash                      list the trash
+  rename <id> <new-id>
+  versions <id>
+  url <id>                   -t <transformation> [--image-version n] [--sign] [--expires seconds]
+  initials <name>            -t <transformation>   (letters avatar URL)
+
+Organize
+  folders [--prefix p]       folder tree with counts
+  move-folder <from> <to>
+  tags                       tags with counts
+
+Server
+  purge [id]                 clear cached transformations (all: admin)
+  whoami                     the key you are using
+  health
+  backup <dir>               download every original + metadata.json (skips files already there)
+
+Global options
+  --url imagepp://...        instead of IMAGEPP_URL
+  --json                     raw JSON output
+  -h, --help   -v, --version
+`;
+
+const IMAGE_EXT = new Set([".jpg", ".jpeg", ".png", ".webp"]);
+
+function csv(v) {
+  return typeof v === "string" && v
+    ? v
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : undefined;
+}
+
+function num(v, name) {
+  if (v === undefined) return undefined;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) throw new UsageError(`--${name} must be a number`);
+  return n;
+}
+
+class UsageError extends Error {}
+
+function kb(n) {
+  return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1024).toFixed(1)} KB`;
+}
+
+function line(img) {
+  const where = img.folder ? `${img.folder}/` : "";
+  const tags = img.tags?.length ? `  [${img.tags.join(", ")}]` : "";
+  const flags = [img.access === "private" ? "private" : "", img.version > 1 ? `v${img.version}` : ""].filter(Boolean).join(" ");
+  return `${img.id.padEnd(18)} ${String(img.width + "x" + img.height).padEnd(11)} ${img.format.padEnd(5)} ${kb(img.bytes).padStart(9)}  ${where}${img.originalName || ""}${tags}${flags ? "  (" + flags + ")" : ""}`;
+}
+
+async function expandInputs(inputs) {
+  const out = [];
+  for (const i of inputs) {
+    if (/^https?:\/\//i.test(i)) {
+      out.push(i);
+      continue;
+    }
+    const s = await stat(i).catch(() => null);
+    if (!s) throw new UsageError(`not found: ${i}`);
+    if (s.isDirectory()) {
+      for (const e of await readdir(i, { recursive: true })) {
+        const p = join(i, String(e));
+        if (IMAGE_EXT.has(extname(p).toLowerCase()) && (await stat(p)).isFile()) out.push(p);
+      }
+    } else out.push(i);
+  }
+  return out;
+}
+
+// run `fn` over items, at most `limit` at once
+async function pool(items, limit, fn) {
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) await fn(items[next++]);
+  });
+  await Promise.all(workers);
+}
+
+async function main(argv) {
+  const { values: o, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      url: { type: "string" },
+      json: { type: "boolean" },
+      help: { type: "boolean", short: "h" },
+      version: { type: "boolean", short: "v" },
+      folder: { type: "string" },
+      tags: { type: "string" },
+      tag: { type: "string" },
+      "any-tag": { type: "string" },
+      access: { type: "string" },
+      preset: { type: "string" },
+      id: { type: "string" },
+      eager: { type: "string" },
+      "on-duplicate": { type: "string" },
+      recursive: { type: "boolean" },
+      format: { type: "string" },
+      q: { type: "string" },
+      sort: { type: "string" },
+      order: { type: "string" },
+      limit: { type: "string" },
+      offset: { type: "string" },
+      add: { type: "string" },
+      remove: { type: "string" },
+      permanent: { type: "boolean" },
+      transformation: { type: "string", short: "t" },
+      "image-version": { type: "string" },
+      sign: { type: "boolean" },
+      expires: { type: "string" },
+      prefix: { type: "string" },
+      concurrency: { type: "string" },
+    },
+  });
+  const [cmd, ...args] = positionals;
+  if (o.version && !cmd) {
+    console.log(VERSION);
+    return 0;
+  }
+  if (o.help || !cmd) {
+    process.stdout.write(HELP);
+    return cmd || o.help ? 0 : 1;
+  }
+  if (o.version || cmd === "version") {
+    console.log(VERSION);
+    return 0;
+  }
+  const KNOWN = [
+    "upload",
+    "list",
+    "search",
+    "info",
+    "update",
+    "move",
+    "tag",
+    "delete",
+    "restore",
+    "trash",
+    "rename",
+    "versions",
+    "url",
+    "initials",
+    "folders",
+    "move-folder",
+    "tags",
+    "purge",
+    "whoami",
+    "health",
+    "backup",
+  ];
+  if (!KNOWN.includes(cmd)) throw new UsageError(`unknown command "${cmd}" (imagepp --help)`);
+  const c = new Imagepp(o.url ? { url: o.url } : {});
+  const out = (data, human) => (o.json ? console.log(JSON.stringify(data, null, 2)) : human());
+  const need = (n, usage) => {
+    if (args.length < n) throw new UsageError(`usage: imagepp ${usage}`);
+  };
+
+  switch (cmd) {
+    case "upload": {
+      need(1, "upload <file|dir|url>...");
+      const files = await expandInputs(args);
+      if (o.id && files.length > 1) throw new UsageError("--id works with one file only");
+      let failed = 0;
+      const results = [];
+      await pool(files, Number(o.concurrency ?? 4), async (f) => {
+        try {
+          const img = await c.upload(f, {
+            id: o.id,
+            folder: o.folder,
+            tags: csv(o.tags),
+            access: o.access,
+            preset: o.preset,
+            eager: o.eager ? o.eager.split("|") : undefined,
+            onDuplicate: o["on-duplicate"],
+          });
+          results.push(img);
+          if (!o.json)
+            console.log(
+              `✓ ${f} → ${img.id}  ${img.url}${img.reused ? "  (already there: reused)" : img.duplicateOf ? `  (same as ${img.duplicateOf.join(", ")})` : ""}`,
+            );
+        } catch (e) {
+          failed++;
+          if (!o.json) console.error(`✗ ${f}: ${e.message}`);
+          results.push({ file: f, error: e.message });
+        }
+      });
+      if (o.json) console.log(JSON.stringify(results, null, 2));
+      else if (files.length > 1) console.log(`${files.length - failed} uploaded, ${failed} failed`);
+      return failed ? 1 : 0;
+    }
+    case "list":
+    case "search": {
+      const q = {
+        folder: o.folder,
+        recursive: o.recursive,
+        tags: csv(o.tag),
+        anyTags: csv(o["any-tag"]),
+        format: o.format,
+        access: o.access,
+        q: o.q,
+        sort: o.sort,
+        order: o.order,
+        limit: num(o.limit, "limit"),
+        offset: num(o.offset, "offset"),
+      };
+      const r = await c.list(q);
+      out(r, () => {
+        for (const img of r.images) console.log(line(img));
+        console.log(`${r.count} of ${r.total}`);
+      });
+      return 0;
+    }
+    case "info": {
+      need(1, "info <id>");
+      const img = await c.get(args[0]);
+      out(img, () => {
+        const { placeholder, ...rest } = img;
+        console.log(JSON.stringify({ ...rest, placeholder: placeholder ? `${placeholder.slice(0, 40)}…` : undefined }, null, 2));
+      });
+      return 0;
+    }
+    case "update": {
+      need(1, "update <id> --folder f --tags a,b --access private");
+      const img = await c.update(args[0], { folder: o.folder, tags: csv(o.tags), access: o.access });
+      out(img, () => console.log(line(img)));
+      return 0;
+    }
+    case "move":
+    case "tag": {
+      need(1, `${cmd} <id>...`);
+      if (cmd === "move" && o.folder === undefined) throw new UsageError("move needs --folder");
+      const r = await c.bulk({
+        ids: args,
+        folder: cmd === "move" ? o.folder : undefined,
+        addTags: csv(o.add),
+        removeTags: csv(o.remove),
+      });
+      out(r, () => console.log(`${r.updated} updated${r.missing.length ? `, not found: ${r.missing.join(", ")}` : ""}`));
+      return r.missing.length ? 1 : 0;
+    }
+    case "delete": {
+      need(1, "delete <id>... [--permanent]");
+      for (const id of args) {
+        await c.delete(id, { permanent: o.permanent });
+        if (!o.json) console.log(o.permanent ? `deleted ${id} for good` : `${id} moved to the trash (imagepp restore ${id})`);
+      }
+      return 0;
+    }
+    case "restore": {
+      need(1, "restore <id>");
+      const img = await c.restore(args[0]);
+      out(img, () => console.log(`restored ${img.id}`));
+      return 0;
+    }
+    case "trash": {
+      const r = await c.trash({ limit: num(o.limit, "limit") });
+      out(r, () => {
+        for (const img of r.images)
+          console.log(
+            `${line(img)}  deleted ${new Date((img.deletedAt ?? 0) * 1000).toISOString().slice(0, 10)}, gone ${new Date((img.purgeAt ?? 0) * 1000).toISOString().slice(0, 10)}`,
+          );
+        console.log(`${r.total} in the trash (kept ${r.retentionDays} days)`);
+      });
+      return 0;
+    }
+    case "rename": {
+      need(2, "rename <id> <new-id>");
+      const img = await c.rename(args[0], args[1]);
+      out(img, () => console.log(`${args[0]} → ${img.id}`));
+      return 0;
+    }
+    case "versions": {
+      need(1, "versions <id>");
+      const r = await c.versions(args[0]);
+      out(r, () => {
+        for (const v of r.versions)
+          console.log(
+            `v${v.version}${v.current ? " (current)" : ""}  ${v.width}x${v.height} ${v.format} ${kb(v.bytes)}  ${v.url}`,
+          );
+      });
+      return 0;
+    }
+    case "url": {
+      need(1, "url <id> [-t transformation] [--sign] [--expires s]");
+      const opts = {
+        transformation: o.transformation,
+        version: num(o["image-version"], "image-version"),
+        expiresIn: num(o.expires, "expires"),
+      };
+      console.log(o.sign || o.expires ? c.signedUrl(args[0], opts) : c.url(args[0], opts));
+      return 0;
+    }
+    case "initials": {
+      need(1, "initials <name> [-t transformation]");
+      console.log(c.initialsUrl(args.join(" "), o.transformation));
+      return 0;
+    }
+    case "folders": {
+      const r = await c.folders(o.prefix);
+      out(r, () => {
+        console.log(`(top level)  ${r.topLevelImages}`);
+        for (const f of r.folders)
+          console.log(
+            `${"  ".repeat(f.path.split("/").length - 1)}${f.path.split("/").pop()}/  ${f.images} here, ${f.total} total`,
+          );
+      });
+      return 0;
+    }
+    case "move-folder": {
+      need(2, "move-folder <from> <to>");
+      const r = await c.moveFolder(args[0], args[1]);
+      out(r, () => console.log(`moved ${r.moved} images: ${r.from} → ${r.to}`));
+      return 0;
+    }
+    case "tags": {
+      const r = await c.tags();
+      out(r, () => r.forEach((t) => console.log(`${t.tag.padEnd(24)} ${t.images}`)));
+      return 0;
+    }
+    case "purge": {
+      const r = await c.purgeCache(args[0]);
+      out(r, () => console.log(`removed ${r.removed} cached files`));
+      return 0;
+    }
+    case "whoami": {
+      const r = await c.me();
+      out(r, () =>
+        console.log(
+          `${r.root ? "root (API_KEY)" : `${r.name} (${r.id})`} @ ${c.baseUrl}  permissions: ${r.permissions.join(", ")}`,
+        ),
+      );
+      return 0;
+    }
+    case "health": {
+      const r = await c.health();
+      out(r, () => console.log(JSON.stringify(r, null, 2)));
+      return 0;
+    }
+    case "backup": {
+      need(1, "backup <dir>");
+      const dir = args[0];
+      await mkdir(join(dir, "originals"), { recursive: true });
+      const all = [];
+      let fetched = 0,
+        skipped = 0;
+      for await (const img of c.all()) all.push(img);
+      await pool(all, Number(o.concurrency ?? 4), async (img) => {
+        const ext = img.format === "jpeg" ? "jpg" : img.format;
+        const file = join(dir, "originals", `${img.id}.v${img.version}.${ext}`);
+        if (
+          await access(file).then(
+            () => true,
+            () => false,
+          )
+        ) {
+          skipped++;
+          return;
+        }
+        // private images need a signature; the original of the exact version
+        const u =
+          img.access === "private"
+            ? c.signedUrl(img.id, { version: img.version, expiresIn: 600 })
+            : c.url(img.id, { version: img.version });
+        const res = await fetch(u);
+        if (!res.ok) throw new ImageppError(`download ${img.id}: HTTP ${res.status}`, res.status);
+        await writeFile(file, new Uint8Array(await res.arrayBuffer()));
+        fetched++;
+      });
+      await writeFile(
+        join(dir, "metadata.json"),
+        JSON.stringify({ server: c.baseUrl, at: new Date().toISOString(), images: all }, null, 2),
+      );
+      console.log(`backup: ${all.length} images (${fetched} downloaded, ${skipped} already there) → ${dir}`);
+      return 0;
+    }
+    default:
+      throw new UsageError(`unknown command "${cmd}" (imagepp --help)`);
+  }
+}
+
+main(process.argv.slice(2)).then(
+  (code) => process.exit(code),
+  (e) => {
+    if (e instanceof UsageError || e.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION") console.error(`imagepp: ${e.message}`);
+    else if (e instanceof ImageppError) console.error(`imagepp: ${e.message}${e.status ? ` (HTTP ${e.status})` : ""}`);
+    else console.error(`imagepp: ${e.message ?? e}`);
+    process.exit(e instanceof UsageError ? 2 : 1);
+  },
+);
