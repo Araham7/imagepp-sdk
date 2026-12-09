@@ -17,14 +17,27 @@ step) plus a C++ client for [Express++](https://github.com/Araham7/expresspp) se
 
 ## How the pieces fit
 
-```
- browser                         your backend                         imagepp server
- ───────                         ────────────                         ──────────────
- <Avatar id=... />  ── GET ───────────────────────────────────────▶  /img/w_96,c_thumb,g_face,r_max/<id>
- upload form  ── "may I upload?" ─▶ imagepp.signUpload()  (secret stays here)
-              ◀─ signed fields ───┘
-              ── POST file + signed fields ─────────────────────────▶ /api/v1/upload
-                                 imagepp.list(), delete(), signedUrl() ─▶ /api/v1/...
+```mermaid
+sequenceDiagram
+    participant B as Browser<br/>(@imagepp/react)
+    participant A as Your backend<br/>(@imagepp/node, secret stays here)
+    participant S as imagepp server
+
+    Note over B,S: Show an image (no key needed)
+    B->>S: GET /img/w_96,c_thumb,g_face,r_max/{id}
+    S-->>B: transformed image (cached)
+
+    Note over B,S: Upload straight from the browser
+    B->>A: "may I upload?"
+    A->>A: imagepp.signUpload({ folder })
+    A-->>B: uploadUrl + signed fields
+    B->>S: POST /api/v1/upload (file + signed fields)
+    S-->>B: { id, url, placeholder, ... }
+
+    Note over A,S: Manage images from the backend
+    A->>S: imagepp.list() / delete() / update() → /api/v1/...
+    S-->>A: JSON
+    A->>A: imagepp.signedUrl(id) (private images, local)
 ```
 
 ## Connect
