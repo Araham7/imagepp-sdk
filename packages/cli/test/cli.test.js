@@ -55,9 +55,14 @@ before(async () => {
     await new Promise((r) => setTimeout(r, 200));
   }
 });
-after(() => {
-  proc?.kill();
-  if (dir) rmSync(dir, { recursive: true, force: true });
+after(async () => {
+  // wait until the server has really exited (it may still be writing derived files)
+  if (proc && proc.exitCode === null) {
+    const exited = new Promise((r) => proc.once("exit", r));
+    proc.kill();
+    await exited;
+  }
+  if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 test("upload a folder, list, tag, move, delete, restore, backup", { skip }, () => {

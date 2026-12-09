@@ -47,9 +47,14 @@ before(async () => {
   app = new Imagepp({ url: made.connectionString.replace("localhost", "127.0.0.1") });
 });
 
-after(() => {
-  if (proc) proc.kill();
-  if (dir) rmSync(dir, { recursive: true, force: true });
+after(async () => {
+  // wait until the server has really exited (it may still be writing derived files)
+  if (proc && proc.exitCode === null) {
+    const exited = new Promise((r) => proc.once("exit", r));
+    proc.kill();
+    await exited;
+  }
+  if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 test("upload, get, list, update, search", { skip }, async () => {

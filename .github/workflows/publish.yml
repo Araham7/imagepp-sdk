@@ -26,7 +26,7 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm install
       - run: npm test
-      - name: Publish (js first: the others depend on it)
+      - name: "Publish (js first, the others depend on it)"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           DRY: ${{ inputs.dry_run }}
