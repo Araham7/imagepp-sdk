@@ -1,6 +1,8 @@
 # Publishes the JS packages to npm. Run it from GitHub: Actions → "Publish to npm" → Run workflow.
 # Needs the repository secret NPM_TOKEN (npm granular access token, read and write, @imagepp scope).
 # Already-published versions are skipped, so running it again is safe.
+# An older version: set "ref" to its commit (e.g. 7d78e81 for 0.3.0) and "npm_tag" to something other than
+# latest (e.g. v0.3), so `npm install` keeps giving the newest version.
 name: Publish to npm
 
 on:
@@ -10,6 +12,14 @@ on:
         description: "Dry run (check only, publish nothing)"
         type: boolean
         default: false
+      ref:
+        description: "Commit, branch or tag to publish (empty = the branch chosen above)"
+        type: string
+        default: ""
+      npm_tag:
+        description: "npm dist-tag (latest for the newest version, e.g. v0.3 for an older one)"
+        type: string
+        default: latest
 
 permissions:
   contents: read
@@ -20,6 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -30,9 +42,11 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           DRY: ${{ inputs.dry_run }}
+          NPM_TAG: ${{ inputs.npm_tag }}
         run: |
           set -e
           if [ -z "$NODE_AUTH_TOKEN" ]; then echo "::error::Secret NPM_TOKEN is missing"; exit 1; fi
+          case "$NPM_TAG" in ''|*[!A-Za-z0-9._-]*) echo "::error::npm_tag must be letters, digits, . _ -"; exit 1;; esac
           for pkg in js node react cli; do
             name=$(node -p "require('./packages/$pkg/package.json').name")
             ver=$(node -p "require('./packages/$pkg/package.json').version")
@@ -41,9 +55,9 @@ jobs:
               continue
             fi
             if [ "$DRY" = "true" ]; then
-              npm publish -w "packages/$pkg" --access public --dry-run
+              npm publish -w "packages/$pkg" --access public --tag "$NPM_TAG" --dry-run
             else
-              npm publish -w "packages/$pkg" --access public --provenance
-              echo "✓ published $name@$ver"
+              npm publish -w "packages/$pkg" --access public --tag "$NPM_TAG" --provenance
+              echo "✓ published $name@$ver (tag $NPM_TAG)"
             fi
           done
