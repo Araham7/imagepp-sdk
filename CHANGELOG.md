@@ -5,8 +5,27 @@ starts at 0.1.0 and works with imagepp server 0.8.0+.
 
 ## [Unreleased]
 
-### Planned
-- Stage 7b: upload widget (drag & drop, crop before upload, progress) in `@imagepp/react`.
+## [0.3.0] - 2026-12-13
+
+### Added
+- `@imagepp/react`: upload widget (Stage 7b).
+  - `<UploadWidget>`: drag & drop, choose, paste (Ctrl+V), phone camera; files checked before upload
+    (type, real format from the bytes, size, pixel size, how many) with clear, translatable messages.
+  - Crop before upload (own canvas cropper, no dependencies): move, resize by corners / edges, zoom by
+    wheel / pinch / slider / keys, Free / 1:1 / 4:3 / 16:9 / circle, turn 90°, EXIF orientation applied.
+  - Optional shrinking in the browser (`downscale`); untouched files go up byte for byte.
+  - Upload queue: 3 at a time, progress, cancel, retry, `onUpload` / `onError` / `onComplete` / `onReject`.
+  - Signed uploads through your server (`signUrl` or `getSignature`), or an unsigned `preset`.
+  - `<AvatarUploader>` (circle crop, progress ring, shows the new avatar), `useImageppUpload()` hook,
+    `<Cropper>`, CSS variables for theming, `labels` for every text, keyboard / screen-reader support.
+  - `@imagepp/react/upload`: the engine without React (`UploadQueue`, `validateFile`, `renderImage`, crop maths).
+- `@imagepp/node`: `signUploadHandler()` — a ready "sign this upload" route (Express or plain http),
+  with `authorize`, per-request `upload` options, `maxBytes` and `ttlSeconds`.
+- `examples/upload-widget`: Vite page + Node signing server, and `e2e.mjs`, a Playwright run of the
+  whole flow against a real imagepp server (also in CI).
+
+### Changed
+- All packages 0.3.0 (`@imagepp/node`, `react`, `cli` need ^0.3.0 of their siblings).
 
 ## [0.2.0] - 2026-12-13
 

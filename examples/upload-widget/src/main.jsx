@@ -1,0 +1,113 @@
+import { useState } from "react";
+import { createRoot } from "react-dom/client";
+import { AvatarUploader, Image, ImageppProvider, UploadWidget } from "@imagepp/react";
+
+// Hindi labels: every text of the widget can be replaced
+const hindi = {
+  drop: "फ़ोटो यहाँ छोड़ें",
+  dropActive: "छोड़ दीजिए",
+  or: "या",
+  browse: "फ़ोटो चुनें",
+  camera: "फ़ोटो खींचें",
+  pasteHint: "आप Ctrl+V से फ़ोटो पेस्ट भी कर सकते हैं।",
+  uploading: "अपलोड हो रहा है",
+  done: "अपलोड हो गया",
+  failed: "नहीं हुआ",
+  cancel: "रोकें",
+  retry: "फिर से",
+  cropTitle: "फ़ोटो काटें",
+  confirm: "यही रखें",
+  cancelCrop: "रद्द करें",
+  useWhole: "पूरी फ़ोटो",
+  rotate: "घुमाएँ",
+  reset: "पहले जैसा",
+  changePhoto: "फ़ोटो बदलें",
+  uploadPhoto: "फ़ोटो लगाएँ",
+};
+
+function App({ baseUrl }) {
+  const [lang, setLang] = useState("en");
+  const [avatar, setAvatar] = useState(null);
+  const [images, setImages] = useState([]);
+  const labels = lang === "hi" ? hindi : undefined;
+  const remember = (img) => {
+    window.__uploads = [...(window.__uploads ?? []), img];
+    setImages((list) => [img, ...list]);
+  };
+  return (
+    <ImageppProvider baseUrl={baseUrl}>
+      <main>
+        <div className="top">
+          <h1>imagepp upload widget</h1>
+          <button type="button" onClick={() => setLang(lang === "en" ? "hi" : "en")}>
+            {lang === "en" ? "हिन्दी" : "English"}
+          </button>
+        </div>
+
+        <section aria-labelledby="avatar-h">
+          <h2 id="avatar-h">Profile photo</h2>
+          <AvatarUploader
+            id={avatar}
+            name="Araham Abeddin"
+            size={112}
+            signUrl="/api/sign?kind=avatar"
+            maxBytes="5mb"
+            labels={labels}
+            onUpload={(img) => {
+              setAvatar(img.id);
+              remember({ ...img, kind: "avatar" });
+            }}
+          />
+        </section>
+
+        <section aria-labelledby="gallery-h">
+          <h2 id="gallery-h">Gallery (crop, up to 10 photos)</h2>
+          <UploadWidget
+            signUrl="/api/sign"
+            crop={{ aspects: ["free", "1:1", "4:3", "16:9"] }}
+            maxBytes="5mb"
+            minWidth={100}
+            minHeight={100}
+            maxFiles={10}
+            downscale={{ maxWidth: 2400, maxHeight: 2400 }}
+            labels={labels}
+            onUpload={remember}
+          />
+        </section>
+
+        <section aria-labelledby="quick-h">
+          <h2 id="quick-h">Quick upload (no crop)</h2>
+          <UploadWidget
+            signUrl="/api/sign?kind=quick"
+            maxBytes="5mb"
+            camera={false}
+            paste={false}
+            labels={labels}
+            onUpload={remember}
+            data-testid="quick"
+          />
+        </section>
+
+        {images.length > 0 && (
+          <section aria-labelledby="up-h">
+            <h2 id="up-h">Uploaded ({images.length})</h2>
+            <div className="grid">
+              {images.map((img) => (
+                <figure key={img.id} data-id={img.id}>
+                  <Image id={img.id} width={300} height={225} crop="fit" alt={img.originalName} />
+                  <figcaption>
+                    {img.width} × {img.height} · {img.folder || "/"}
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
+          </section>
+        )}
+      </main>
+    </ImageppProvider>
+  );
+}
+
+fetch("/api/config")
+  .then((r) => r.json())
+  .then((config) => createRoot(document.getElementById("root")).render(<App baseUrl={config.baseUrl} />));

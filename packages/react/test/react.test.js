@@ -53,3 +53,47 @@ test("without a provider or baseUrl it says what to do", () => {
   assert.throws(() => renderToStaticMarkup(h(Image, { id: "abc" })), /ImageppProvider/);
   assert.match(renderToStaticMarkup(h(Image, { id: "abc", baseUrl: B })), /src="https:\/\/img\.example\.com\/img\/f_auto\/abc"/);
 });
+
+// ------------------------------------------------------------------ upload widget (server render)
+import { UploadWidget, AvatarUploader } from "../src/index.js";
+
+test("<UploadWidget> renders an accessible drop zone, file + camera inputs", () => {
+  const html = render(h(UploadWidget, { signUrl: "/api/sign", maxBytes: "5mb", crop: true }));
+  assert.match(html, /class="ipp-root ipp-widget"/);
+  assert.match(html, /role="button" tabindex="0" aria-label="Upload photos: press Enter to choose files, or drop them here"/);
+  assert.match(html, /JPEG, PNG, WebP, up to 5 MB/);
+  assert.match(html, /<input type="file" accept="image\/jpeg,image\/png,image\/webp" multiple="" hidden=""/);
+  assert.match(html, /capture="environment"/);
+  assert.match(html, /aria-live="polite"/);
+  assert.doesNotMatch(html, /ipp-modal/, "no cropper until a photo is chosen");
+});
+
+test("<UploadWidget> labels can be changed (Hindi), camera and multiple can be turned off", () => {
+  const html = render(
+    h(UploadWidget, {
+      preset: "public-uploads",
+      multiple: false,
+      camera: false,
+      accept: ["image/png"],
+      labels: { drop: "फ़ोटो यहाँ छोड़ें", browseOne: "फ़ोटो चुनें" },
+    }),
+  );
+  assert.match(html, /फ़ोटो यहाँ छोड़ें/);
+  assert.match(html, /फ़ोटो चुनें/);
+  assert.doesNotMatch(html, /capture=/);
+  assert.doesNotMatch(html, /multiple=""/);
+  assert.match(html, /accept="image\/png"/);
+});
+
+test("<AvatarUploader> shows the current avatar (or initials) and a change button", () => {
+  const withPhoto = render(h(AvatarUploader, { id: "abc", name: "Ada Lovelace", size: 80, signUrl: "/api/sign" }));
+  assert.match(withPhoto, /src="https:\/\/img\.example\.com\/img\/w_80,h_80,c_thumb,g_face,r_max,f_auto\/abc"/);
+  assert.match(withPhoto, />Change photo</);
+  const none = render(h(AvatarUploader, { name: "Ada Lovelace", signUrl: "/api/sign" }));
+  assert.match(none, /initials:Ada%20Lovelace/);
+  assert.match(none, />Upload photo</);
+});
+
+test("upload settings are checked early", () => {
+  assert.throws(() => render(h(UploadWidget, {})), /getSignature, signUrl or preset/);
+});

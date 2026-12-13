@@ -11,7 +11,7 @@ step) plus a C++ client for [Express++](https://github.com/Araham7/expresspp) se
 |---------|---------------|--------------|
 | [`@imagepp/js`](packages/js) | browser + Node | build image URLs: transformations, srcset, initials avatars (no secrets) |
 | [`@imagepp/node`](packages/node) | your backend | the whole API: upload, search, organize, trash, versions, signed URLs, signed browser uploads |
-| [`@imagepp/react`](packages/react) | your frontend | `<Image>` (srcset, AVIF/WebP, lazy, blurred placeholder) and `<Avatar>` (face crop, initials fallback) |
+| [`@imagepp/react`](packages/react) | your frontend | `<Image>` (srcset, AVIF/WebP, lazy, blurred placeholder), `<Avatar>` (face crop, initials fallback), and `<UploadWidget>` / `<AvatarUploader>` (drag-drop, paste, camera, crop, progress, cancel, retry) |
 | [`@imagepp/cli`](packages/cli) | your terminal | `imagepp upload ./photos --folder avatars`, search, move, `imagepp backup ./dir` |
 | [`imagepp-client`](cpp) | Express++ / Drogon / C++ | the API from C++, `co_await` or blocking, on [axiospp](https://github.com/Araham7/axiospp) |
 
@@ -68,11 +68,12 @@ const forBrowser = imagepp.signUpload({ folder: "users/42" });             // se
 ```
 
 ```jsx
-import { ImageppProvider, Avatar, Image } from "@imagepp/react";
+import { ImageppProvider, Avatar, Image, UploadWidget } from "@imagepp/react";
 
 <ImageppProvider baseUrl="https://img.example.com">
   <Avatar id={user.avatarId} name={user.name} size={48} />
   <Image id={post.imageId} width={800} height={450} widths={[400, 800, 1200]} sizes="100vw" placeholder={post.placeholder} />
+  <UploadWidget signUrl="/api/imagepp/sign" crop maxBytes="5mb" onUpload={(img) => save(img.id)} />
 </ImageppProvider>
 ```
 

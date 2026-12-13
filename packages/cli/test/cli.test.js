@@ -19,8 +19,8 @@ function run(args, extraEnv = {}) {
 }
 
 test("offline: help, version, bad usage", () => {
-  assert.match(run(["--help"]).out, /imagepp 0\.2\.0/);
-  assert.equal(run(["--version"]).out.trim(), "0.2.0");
+  assert.match(run(["--help"]).out, /imagepp 0\.3\.0/);
+  assert.equal(run(["--version"]).out.trim(), "0.3.0");
   const bad = run(["frobnicate"], { IMAGEPP_URL: "imagepp://root:x@localhost:1" });
   assert.equal(bad.code, 2);
   assert.match(bad.err, /unknown command/);

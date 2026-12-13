@@ -1,7 +1,7 @@
 # @imagepp/react
 
-[imagepp](https://github.com/Araham7/imagepp) images in React 18+. Plain JavaScript, works with
-Vite, Next.js (`"use client"` included) and CRA. Depends on `@imagepp/js`.
+[imagepp](https://github.com/Araham7/imagepp) images **and uploads** in React 18+. Plain JavaScript,
+works with Vite, Next.js (`"use client"` included) and CRA. Depends on `@imagepp/js` only.
 
 ```bash
 npm install @imagepp/react
@@ -34,4 +34,111 @@ to the `<img>`. Note: `id` is the **imagepp image id**, not an HTML id.
 `<Image>` props: `id`, `width`, `height`, `crop`, `gravity`, `radius`, `transformation` (more options),
 `format`, `quality`, `widths` (+ `sizes`), `dprs`, `version`, `placeholder`, `baseUrl`.
 `<Avatar>` props: `id`, `name`, `size` (48), `round` (true or a radius), `gravity` ("face"),
-`border`, `placeholder`, `baseUrl`. Hook: `useImageppUrl()`. MIT.
+`border`, `placeholder`, `baseUrl`. Hook: `useImageppUrl()`.
+
+## Uploads: `<UploadWidget>`, `<AvatarUploader>`, `useImageppUpload()`
+
+Drag & drop, "Choose photos", paste (Ctrl+V), the phone camera, crop before upload, a queue (3 at a
+time) with progress, cancel and retry. Files are checked **before** anything is sent (type, real
+format, size in bytes and pixels, how many). Uploads go straight from the browser to imagepp with
+fields **your server signed** - the app secret never reaches the browser.
+
+```jsx
+import { ImageppProvider, UploadWidget, AvatarUploader } from "@imagepp/react";
+
+<ImageppProvider baseUrl="https://img.example.com">
+  <UploadWidget
+    signUrl="/api/imagepp/sign"              // your route (see below)
+    crop                                     // crop each photo: Free, 1:1, 4:3, 16:9
+    maxBytes="5mb" minWidth={200} minHeight={200} maxFiles={10}
+    downscale={{ maxWidth: 2400, maxHeight: 2400, quality: 0.9 }}   // shrink big phone photos first
+    onUpload={(img) => saveToMyDb(img.id)}   // img = what imagepp answers: id, url, width, placeholder ...
+    onError={(err, item) => console.warn(item.name, err.message)}
+    onComplete={(items) => console.log("all done", items)}
+  />
+
+  <AvatarUploader id={user.avatarId} name={user.name} size={96} signUrl="/api/imagepp/sign?avatar=1"
+                  onUpload={(img) => saveAvatar(img.id)} />
+</ImageppProvider>
+```
+
+Your server signs each upload (`@imagepp/node`):
+
+```js
+import { Imagepp, signUploadHandler } from "@imagepp/node";
+const imagepp = new Imagepp(); // IMAGEPP_URL with an app key
+
+app.post("/api/imagepp/sign", express.json(), signUploadHandler(imagepp, {
+  authorize: (req) => Boolean(req.user),                          // only signed-in users
+  upload: (req) => ({ folder: `users/${req.user.id}`, tags: ["web"] }),   // the browser can't change these
+}));
+```
+
+Instead of `signUrl` you can pass `getSignature={(file) => fetchMySignature(file)}` (returns
+`{ uploadUrl, fields }`, e.g. from `imagepp.signUpload()`), or `preset="public"` for an unsigned upload
+preset on the server.
+
+**`<UploadWidget>` props**
+
+| prop | what it does |
+|------|--------------|
+| `signUrl` / `getSignature` / `preset` | how uploads get permission (one of them) |
+| `signRequest` | extra `fetch` options for `signUrl` (headers, credentials) |
+| `accept` | default `["image/jpeg", "image/png", "image/webp"]` (what imagepp stores); `"image/*"` and `".png"` work too |
+| `maxBytes` | `5242880` or `"5mb"`. Use the server's `MAX_UPLOAD_SIZE`: bigger uploads are cut off by the server and the browser only sees a network error |
+| `minWidth`, `minHeight`, `maxWidth`, `maxHeight` | pixel limits (refuse) |
+| `maxFiles` | at most this many in the list |
+| `crop` | `true`, or `{ aspects: ["free", "1:1", "4:3", "16:9", "3:4", "9:16", "circle"], aspect: 1, circle: true, required: true }` |
+| `downscale` | `{ maxWidth, maxHeight, quality, type }`: shrink in the browser (never enlarges); untouched files are sent as they are |
+| `multiple` | default `true` |
+| `camera` | `true` (back camera), `"user"` (front) or `false`: the "Take a photo" button on phones |
+| `paste` | default `true`: Ctrl+V anywhere on the page adds the image (not while typing in a text field). Turn off on extra widgets |
+| `concurrency` | uploads at once, default 3 |
+| `timeoutMs` | give up on one upload after this long |
+| `onUpload`, `onError`, `onComplete`, `onReject` | callbacks (`onReject` gets the refused files with messages) |
+| `labels` | change any text (see below) |
+| `unstyled`, `className` | no built-in CSS / your own class |
+
+The crop dialog: drag to move, corners and edges to resize, mouse wheel / pinch / slider / `+` `−` to
+zoom, arrow keys to move (Shift = faster), `R` or the button to turn 90°, Enter to confirm, Escape to
+cancel. Photos come out upright (EXIF orientation is applied), and only pixels are uploaded after a
+crop, so the camera's EXIF and GPS data are gone too.
+
+`<AvatarUploader>` props: `id` (the current avatar, or none: initials), `name`, `size` (96), the same
+permission / limit / label props, `downscale` (default 1024 × 1024). The crop is always a circle.
+
+**Accessibility**: the drop zone is a button (Enter / Space opens the file chooser), the cropper is a
+modal dialog that keeps focus inside and gives it back, every control has a label, progress bars are
+`role="progressbar"`, and finished / failed uploads are announced in a live region.
+
+**Look**: CSS variables on any parent - `--ipp-accent`, `--ipp-accent-text`, `--ipp-bg`, `--ipp-surface`,
+`--ipp-border`, `--ipp-text`, `--ipp-muted`, `--ipp-danger`, `--ipp-success`, `--ipp-radius`, `--ipp-font`.
+`unstyled` skips the built-in stylesheet (it is exported as `widgetCss` to copy from).
+
+**Labels** (English by default). Hindi, for example:
+
+```jsx
+const hindi = {
+  drop: "फ़ोटो यहाँ छोड़ें", or: "या", browse: "फ़ोटो चुनें", camera: "फ़ोटो खींचें",
+  pasteHint: "आप Ctrl+V से फ़ोटो पेस्ट भी कर सकते हैं।",
+  uploading: "अपलोड हो रहा है", done: "अपलोड हो गया", failed: "नहीं हुआ", cancel: "रोकें", retry: "फिर से",
+  cropTitle: "फ़ोटो काटें", confirm: "यही रखें", cancelCrop: "रद्द करें", useWhole: "पूरी फ़ोटो", rotate: "घुमाएँ",
+  tooBig: (name, max) => `${name}: फ़ाइल बहुत बड़ी है (अधिकतम ${max})`,
+  changePhoto: "फ़ोटो बदलें", uploadPhoto: "फ़ोटो लगाएँ",
+};
+<UploadWidget signUrl="/api/imagepp/sign" labels={hindi} />
+```
+
+All keys: `defaultLabels` (exported). Texts with numbers or names are functions.
+
+**Your own UI**: `useImageppUpload(options)` gives `items` (`{ id, name, size, status, progress, error,
+result }`), `rejections`, `pending` (photos waiting for the cropper), `addFiles(files)`, `cancel(id)`,
+`retry(id)`, `remove(id)`, `clear()`, `confirmCrop({ crop, rotation })`, `skipCrop()`, `cancelCrop()`,
+`summary` (`{ active, percent }`). `<Cropper>` is exported on its own too.
+
+**Without React**: `import { UploadQueue, validateFile, renderImage } from "@imagepp/react/upload"`
+(checks, crop maths, browser-side crop / shrink and the upload queue).
+
+A full example with a signing server: [`examples/upload-widget`](../../examples/upload-widget).
+
+MIT.

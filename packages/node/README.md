@@ -36,6 +36,19 @@ imagepp.signedUrl(img.id, { transformation: "w_800", expiresIn: 600 });   // nee
 const { uploadUrl, fields } = imagepp.signUpload({ folder: "users/42", id: "user-42" });  // give to a browser
 ```
 
+For the upload widget of `@imagepp/react` there is a ready route, `signUploadHandler()` (Express,
+Fastify-style and plain `http` servers):
+
+```js
+import { signUploadHandler } from "@imagepp/node";
+app.post("/api/imagepp/sign", express.json(), signUploadHandler(imagepp, {
+  authorize: (req) => Boolean(req.user),          // false -> 401. Check! Anybody can call this route
+  upload: (req, file) => ({ folder: `users/${req.user.id}` }),   // signed: the browser can't change it
+  maxBytes: 5 * 1024 * 1024,                       // refuse to sign bigger files
+  ttlSeconds: 600,
+}));
+```
+
 A browser then posts `fields` + `file` to `uploadUrl` (no key in the browser; it can't change any
 signed field). Errors are `ImageppError` with `.status` (HTTP, or 0 for network/timeouts) and `.body`.
 

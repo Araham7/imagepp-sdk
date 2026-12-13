@@ -1,0 +1,23 @@
+{
+  "name": "imagepp-upload-widget-example",
+  "private": true,
+  "version": "0.3.0",
+  "type": "module",
+  "description": "@imagepp/react upload widget + a tiny Node server that signs uploads with @imagepp/node",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "start": "node server.js",
+    "e2e": "node e2e.mjs"
+  },
+  "dependencies": {
+    "@imagepp/node": "^0.3.0",
+    "@imagepp/react": "^0.3.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0",
+    "playwright": "^1.49.0"
+  }
+}

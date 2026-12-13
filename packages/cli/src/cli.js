@@ -14,7 +14,7 @@ import { parseArgs } from "node:util";
 
 import { Imagepp, ImageppError } from "@imagepp/node";
 
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 
 const HELP = `imagepp ${VERSION} — talk to an imagepp server
 

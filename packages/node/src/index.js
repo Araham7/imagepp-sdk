@@ -5,6 +5,7 @@
  *   const imagepp = new Imagepp();   // IMAGEPP_URL=imagepp://ak_...:<secret>@img.example.com?secure=true
  */
 export { Imagepp, ImageppError } from "./client.js";
+export { signUploadHandler } from "./handler.js";
 
 export { parseConnectionString, resolveConfig } from "./config.js";
 

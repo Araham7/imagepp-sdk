@@ -1,12 +1,13 @@
 {
   "name": "@imagepp/react",
-  "version": "0.2.0",
-  "description": "imagepp images in React: <Image> with srcset, AVIF/WebP, lazy loading and blurred placeholders; <Avatar> with face crop and initials fallback.",
+  "version": "0.3.0",
+  "description": "imagepp in React: <Image> (srcset, AVIF/WebP, lazy, blurred placeholder), <Avatar>, and an upload widget with drag-drop, paste, camera, crop, progress, cancel and retry.",
   "license": "MIT",
   "type": "module",
   "main": "./src/index.js",
   "exports": {
-    ".": "./src/index.js"
+    ".": "./src/index.js",
+    "./upload": "./src/core.js"
   },
   "files": [
     "src",
@@ -15,7 +16,7 @@
   ],
   "sideEffects": false,
   "dependencies": {
-    "@imagepp/js": "^0.2.0"
+    "@imagepp/js": "^0.3.0"
   },
   "peerDependencies": {
     "react": ">=18"
@@ -27,7 +28,11 @@
     "avatar",
     "srcset",
     "lazy",
-    "placeholder"
+    "placeholder",
+    "upload",
+    "dropzone",
+    "crop",
+    "widget"
   ],
   "repository": {
     "type": "git",

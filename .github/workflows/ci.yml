@@ -63,3 +63,20 @@ jobs:
           (cd $D && PORT=4777 API_KEY=$K MASTER_SECRET=$(openssl rand -hex 32) STORAGE_ROOT=$D/s DB_PATH=$D/db TMP_DIR=$D/t /tmp/imagepp/build/imagepp &)
           for i in $(seq 1 30); do curl -fs localhost:4777/health && break; sleep 0.5; done
           IMAGEPP_TEST_URL=imagepp://root:$K@127.0.0.1:4777 IMAGEPP_FIXTURES=/tmp/imagepp/tests/fixtures ./cpp/build/imagepp_client_tests
+
+      - name: Upload widget in a real browser (example page + signing server + imagepp)
+        run: |
+          D=$(mktemp -d); K=$(openssl rand -hex 32)
+          (cd $D && PORT=4778 API_KEY=$K MASTER_SECRET=$(openssl rand -hex 32) CLIENT_URL='*' STORAGE_ROOT=$D/s DB_PATH=$D/db TMP_DIR=$D/t /tmp/imagepp/build/imagepp > $D/server.log 2>&1 &)
+          for i in $(seq 1 30); do curl -fs localhost:4778/health > /dev/null && break; sleep 0.5; done
+          APP=$(curl -fs -H "Authorization: Bearer $K" -H 'Content-Type: application/json' \
+                -d '{"name":"widget-e2e","permissions":["upload","read"]}' localhost:4778/api/v1/apps \
+                | python3 -c "import sys,json;print(json.load(sys.stdin)['connectionString'].replace('localhost','127.0.0.1'))")
+          pip install --quiet pillow
+          cd examples/upload-widget
+          python3 make-test-images.py $D/files
+          npm run build
+          (IMAGEPP_URL="$APP" PORT=5199 node server.js > $D/example.log 2>&1 &)
+          sleep 1
+          npx playwright install --with-deps chromium
+          IMAGEPP_ADMIN="imagepp://root:$K@127.0.0.1:4778" FILES=$D/files PAGE=http://127.0.0.1:5199 SHOTS=$D/shots node e2e.mjs
