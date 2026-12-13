@@ -11,7 +11,7 @@ step) plus a C++ client for [Express++](https://github.com/Araham7/expresspp) se
 |---------|---------------|--------------|
 | [`@imagepp/js`](packages/js) | browser + Node | build image URLs: transformations, srcset, initials avatars (no secrets) |
 | [`@imagepp/node`](packages/node) | your backend | the whole API: upload, search, organize, trash, versions, signed URLs, signed browser uploads |
-| [`@imagepp/react`](packages/react) | your frontend | `<Image>` (srcset, AVIF/WebP, lazy, blurred placeholder), `<Avatar>` (face crop, initials fallback), and `<UploadWidget>` / `<AvatarUploader>` (drag-drop, paste, camera, crop, progress, cancel, retry) |
+| [`@imagepp/react`](packages/react) | your frontend | `<Image>` (srcset, AVIF/WebP, lazy, blurred placeholder), `<Avatar>` (face crop, initials fallback), and `<UploadWidget>` / `<AvatarUploader>` (drag-drop, paste, camera, crop, edit: mark / blur / pixelate / remove, progress, cancel, retry) |
 | [`@imagepp/cli`](packages/cli) | your terminal | `imagepp upload ./photos --folder avatars`, search, move, `imagepp backup ./dir` |
 | [`imagepp-client`](cpp) | Express++ / Drogon / C++ | the API from C++, `co_await` or blocking, on [axiospp](https://github.com/Araham7/axiospp) |
 

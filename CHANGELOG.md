@@ -5,6 +5,31 @@ starts at 0.1.0 and works with imagepp server 0.8.0+.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-13
+
+### Added
+- `@imagepp/react`: photo editor in the upload dialog (Crop / Edit tabs), own canvas code, no dependencies.
+  - Mark by hand: pen, highlighter, arrow, rectangle, ellipse, text (typed on the photo); colours, size.
+  - Blur and pixelate with a brush or a box, strength 1-10, applied at full resolution.
+  - Remove parts: transparent (a JPEG is then saved as PNG, and the dialog says so) or filled with a colour.
+  - Undo / redo (buttons, Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y), clear, turn 90° while editing; mouse, touch and pen.
+  - Edits are an operation list in upright-photo pixels, applied before turning and cropping, so they
+    always land where they were drawn. See-through parts show a chequerboard.
+  - `editor` prop (`true` / `false` / `{ tools, colors }`), on by default when `crop` is on; editor-only
+    dialog with `editor` and no `crop`; `<AvatarUploader editor>`; every label translatable.
+  - Engine: `applyEdits`, `editedCanvas`, `editorSettings`, `toSource` / `fromSource`, `pushEdit` /
+    `undoEdit` / `redoEdit`, `outputType`; `renderImage({ edits })`, `needsRender(..., edits)`.
+- `examples/upload-widget`: e2e drives the editor in Chromium (desktop and touch) against a real imagepp
+  server and checks the delivered pixels (pen colour, blur and pixelate detail, transparent holes, untouched
+  areas, edits after turning).
+
+### Changed
+- All packages 0.4.0 (siblings need ^0.4.0). The rectangle tool is labelled "Rectangle", the ellipse "Ellipse".
+
+### Not included
+- Editing an image that is already on the server: replacing a version needs the write permission
+  (`PUT /api/v1/images/:id` with an app key), and there is no signed browser request for it yet.
+
 ## [0.3.0] - 2026-12-13
 
 ### Added

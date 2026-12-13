@@ -38,8 +38,8 @@ to the `<img>`. Note: `id` is the **imagepp image id**, not an HTML id.
 
 ## Uploads: `<UploadWidget>`, `<AvatarUploader>`, `useImageppUpload()`
 
-Drag & drop, "Choose photos", paste (Ctrl+V), the phone camera, crop before upload, a queue (3 at a
-time) with progress, cancel and retry. Files are checked **before** anything is sent (type, real
+Drag & drop, "Choose photos", paste (Ctrl+V), the phone camera, crop **and edit** before upload (mark,
+blur, pixelate, remove parts), a queue (3 at a time) with progress, cancel and retry. Files are checked **before** anything is sent (type, real
 format, size in bytes and pixels, how many). Uploads go straight from the browser to imagepp with
 fields **your server signed** - the app secret never reaches the browser.
 
@@ -89,6 +89,7 @@ preset on the server.
 | `minWidth`, `minHeight`, `maxWidth`, `maxHeight` | pixel limits (refuse) |
 | `maxFiles` | at most this many in the list |
 | `crop` | `true`, or `{ aspects: ["free", "1:1", "4:3", "16:9", "3:4", "9:16", "circle"], aspect: 1, circle: true, required: true }` |
+| `editor` | on by default when `crop` is on; `false` to hide it, or `{ tools: ["pen", "blur", "pixelate", "erase", "text", "arrow", "rect"], colors: ["#ef4444", "#fff"] }`. With `crop` off, `editor` alone opens the dialog for editing only |
 | `downscale` | `{ maxWidth, maxHeight, quality, type }`: shrink in the browser (never enlarges); untouched files are sent as they are |
 | `multiple` | default `true` |
 | `camera` | `true` (back camera), `"user"` (front) or `false`: the "Take a photo" button on phones |
@@ -104,8 +105,34 @@ zoom, arrow keys to move (Shift = faster), `R` or the button to turn 90°, Enter
 cancel. Photos come out upright (EXIF orientation is applied), and only pixels are uploaded after a
 crop, so the camera's EXIF and GPS data are gone too.
 
+### Edit before upload
+
+The dialog has a **Crop** and an **Edit** tab. Edit tools:
+
+| tool | what it does |
+|------|--------------|
+| Pen, Highlighter | draw by hand (highlighter is see-through) |
+| Arrow, Rectangle, Ellipse | point at or frame something |
+| Text | click where it goes, type, Enter |
+| Blur, Pixelate | hide faces, number plates, phone numbers: paint with a brush, or drag a box; strength 1-10 |
+| Remove | cut a part out: transparent (the photo is then saved as PNG, and the dialog says so), or filled with a colour |
+
+Colours, size, Undo / Redo (buttons, Ctrl+Z / Ctrl+Shift+Z), Clear and Turn 90° are in the toolbar. Mouse,
+finger and pen all work. Edits are kept as a list and only applied when the photo is made, at full
+resolution, to the upright photo, so turning or re-cropping before or after an edit never moves it.
+
+```jsx
+<UploadWidget signUrl="/api/imagepp/sign" crop editor={{ tools: ["blur", "pixelate", "erase"] }} />  // privacy only
+<UploadWidget signUrl="/api/imagepp/sign" editor />                                                // edit, no crop
+<UploadWidget signUrl="/api/imagepp/sign" crop editor={false} />                                   // crop only
+```
+
+Without React: `applyEdits(canvas, ops)`, `editedCanvas(source, w, h, ops)` and
+`renderImage(image, { crop, rotation, edits })` from `@imagepp/react/upload`.
+
 `<AvatarUploader>` props: `id` (the current avatar, or none: initials), `name`, `size` (96), the same
-permission / limit / label props, `downscale` (default 1024 × 1024). The crop is always a circle.
+permission / limit / label props, `downscale` (default 1024 × 1024). The crop is always a circle; pass
+`editor` to offer the edit tools too (off by default).
 
 **Accessibility**: the drop zone is a button (Enter / Space opens the file chooser), the cropper is a
 modal dialog that keeps focus inside and gives it back, every control has a label, progress bars are
@@ -125,6 +152,9 @@ const hindi = {
   cropTitle: "फ़ोटो काटें", confirm: "यही रखें", cancelCrop: "रद्द करें", useWhole: "पूरी फ़ोटो", rotate: "घुमाएँ",
   tooBig: (name, max) => `${name}: फ़ाइल बहुत बड़ी है (अधिकतम ${max})`,
   changePhoto: "फ़ोटो बदलें", uploadPhoto: "फ़ोटो लगाएँ",
+  // editor
+  cropTab: "काटें", editTab: "बदलाव", pen: "पेन", arrow: "तीर", text: "लिखें", blur: "धुंधला",
+  pixelate: "पिक्सेल", erase: "हटाएँ", undo: "वापस", redo: "दोबारा", color: "रंग", size: "आकार",
 };
 <UploadWidget signUrl="/api/imagepp/sign" labels={hindi} />
 ```
@@ -133,7 +163,7 @@ All keys: `defaultLabels` (exported). Texts with numbers or names are functions.
 
 **Your own UI**: `useImageppUpload(options)` gives `items` (`{ id, name, size, status, progress, error,
 result }`), `rejections`, `pending` (photos waiting for the cropper), `addFiles(files)`, `cancel(id)`,
-`retry(id)`, `remove(id)`, `clear()`, `confirmCrop({ crop, rotation })`, `skipCrop()`, `cancelCrop()`,
+`retry(id)`, `remove(id)`, `clear()`, `confirmCrop({ crop, rotation, edits })`, `skipCrop({ edits })`, `cancelCrop()`,
 `summary` (`{ active, percent }`). `<Cropper>` is exported on its own too.
 
 **Without React**: `import { UploadQueue, validateFile, renderImage } from "@imagepp/react/upload"`

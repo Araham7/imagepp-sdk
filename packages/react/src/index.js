@@ -15,6 +15,7 @@ export { ImageppContext, ImageppProvider, useImageppUrl, Image, Avatar } from ".
 export { UploadWidget, AvatarUploader, Cropper, useImageppUpload } from "./widget.js";
 export * from "./upload.js";
 export * from "./crop.js";
+export * from "./edit.js";
 export { defaultLabels, mergeLabels } from "./labels.js";
 export { widgetCss, injectStyles } from "./styles.js";
 export * from "@imagepp/js";

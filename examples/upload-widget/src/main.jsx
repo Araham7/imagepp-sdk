@@ -21,6 +21,30 @@ const hindi = {
   useWhole: "पूरी फ़ोटो",
   rotate: "घुमाएँ",
   reset: "पहले जैसा",
+  cropAndEditTitle: "फ़ोटो काटें और बदलें",
+  cropTab: "काटें",
+  editTab: "बदलाव",
+  pen: "पेन",
+  highlighter: "हाइलाइटर",
+  arrow: "तीर",
+  rect: "आयत",
+  ellipse: "अंडाकार",
+  text: "लिखें",
+  blur: "धुंधला",
+  pixelate: "पिक्सेल",
+  erase: "हटाएँ",
+  brush: "ब्रश",
+  box: "डिब्बा",
+  transparent: "पारदर्शी",
+  fillColor: "रंग भरें",
+  color: "रंग",
+  size: "आकार",
+  strength: "ताक़त",
+  undo: "वापस",
+  redo: "दोबारा",
+  clearEdits: "सब बदलाव हटाएँ",
+  textPlaceholder: "लिखें, फिर Enter",
+  transparentNote: "हटाया हुआ हिस्सा पारदर्शी रहेगा, इसलिए फ़ोटो PNG में सेव होगी।",
   changePhoto: "फ़ोटो बदलें",
   uploadPhoto: "फ़ोटो लगाएँ",
 };
@@ -61,7 +85,7 @@ function App({ baseUrl }) {
         </section>
 
         <section aria-labelledby="gallery-h">
-          <h2 id="gallery-h">Gallery (crop, up to 10 photos)</h2>
+          <h2 id="gallery-h">Gallery (crop and edit, up to 10 photos)</h2>
           <UploadWidget
             signUrl="/api/sign"
             crop={{ aspects: ["free", "1:1", "4:3", "16:9"] }}

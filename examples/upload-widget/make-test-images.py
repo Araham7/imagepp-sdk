@@ -24,6 +24,8 @@ p=Image.new("RGBA",(600,400),(0,0,0,0)); ImageDraw.Draw(p).ellipse([50,50,550,35
 Image.new("RGB",(50,50),(0,128,0)).save(f"{d}/tiny-50.png")
 open(f"{d}/not-a-photo.jpg","w").write("hello, I am a text file with a .jpg name\n")
 open(f"{d}/notes.pdf","w").write("%PDF-1.4 fake")
+# editor test: per-pixel colour noise (busy everywhere), 1000x800 PNG: blur / pixelate show up as lost detail
+Image.frombytes("RGB",(1000,800),os.urandom(1000*800*3)).save(f"{d}/edit-noise.png")
 # > 5 MB real PNG (random noise does not compress)
 n=Image.frombytes("RGB",(1500,1300),os.urandom(1500*1300*3)); n.save(f"{d}/huge-noise.png")
 for f in sorted(os.listdir(d)): print(f, os.path.getsize(f"{d}/{f}"))

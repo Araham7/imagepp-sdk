@@ -64,6 +64,27 @@ font:inherit;cursor:pointer;min-height:32px}
 .ipp-zoom{display:flex;align-items:center;gap:6px;flex:1 1 200px;min-width:0}
 .ipp-zoom input{flex:1;min-width:0;accent-color:var(--ipp-accent)}
 .ipp-foot{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.ipp-tabs{display:flex;gap:4px;border-bottom:1px solid var(--ipp-border)}
+.ipp-tab{border:0;border-bottom:3px solid transparent;background:none;color:var(--ipp-muted);font:inherit;font-weight:600;
+padding:6px 12px;cursor:pointer;min-height:36px}
+.ipp-tab[aria-selected="true"]{color:var(--ipp-text);border-bottom-color:var(--ipp-accent)}
+.ipp-tab:focus-visible,.ipp-tool:focus-visible,.ipp-swatch:focus-visible{outline:3px solid var(--ipp-accent);outline-offset:2px}
+.ipp-editbar{display:flex;flex-direction:column;gap:8px}
+.ipp-toolrow{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+.ipp-tool{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--ipp-border);background:var(--ipp-bg);
+color:var(--ipp-text);border-radius:8px;padding:5px 9px;font:inherit;font-size:13px;cursor:pointer;min-height:34px}
+.ipp-tool[aria-checked="true"]{background:var(--ipp-accent);border-color:var(--ipp-accent);color:var(--ipp-accent-text)}
+.ipp-tool:disabled{opacity:.45;cursor:default}
+.ipp-tool .ipp-glyph{font-size:15px;line-height:1}
+.ipp-swatches{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.ipp-swatch{width:26px;height:26px;border-radius:50%;border:2px solid var(--ipp-border);cursor:pointer;padding:0}
+.ipp-swatch[aria-checked="true"]{border-color:var(--ipp-text);box-shadow:0 0 0 2px var(--ipp-bg) inset}
+.ipp-swatches input[type=color]{width:30px;height:30px;border:0;padding:0;background:none;cursor:pointer}
+.ipp-slider{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ipp-muted)}
+.ipp-slider input{width:110px;accent-color:var(--ipp-accent)}
+.ipp-textbox{position:absolute;z-index:2;min-width:120px;padding:2px 6px;border:2px dashed var(--ipp-accent);border-radius:4px;
+background:rgba(255,255,255,.92);color:#0f172a;font:600 16px var(--ipp-font);outline:none}
+.ipp-note{margin:0;font-size:12px;color:var(--ipp-muted)}
 .ipp-avatar-up{display:inline-flex;flex-direction:column;align-items:center;gap:10px}
 .ipp-avatar-drop{position:relative;border-radius:50%;cursor:pointer;line-height:0;border:0;padding:0;background:none}
 .ipp-avatar-drop.is-dragging{outline:3px dashed var(--ipp-accent);outline-offset:4px}

@@ -33,6 +33,23 @@ import {
   zoomOf,
   applyRotation,
 } from "./crop.js";
+import {
+  AREA_TOOLS,
+  applyEdits,
+  clearEdits,
+  editedCanvas,
+  editorSettings,
+  emptyEdits,
+  fromSource,
+  hasTransparency,
+  makeCanvas,
+  pushEdit,
+  redoEdit,
+  strengthPixels,
+  toSource,
+  toolWidth,
+  undoEdit,
+} from "./edit.js";
 import { mergeLabels } from "./labels.js";
 import { injectStyles } from "./styles.js";
 import {
@@ -76,6 +93,9 @@ import { ImageppContext, Avatar } from "./image.js";
  * @property {number} [maxHeight]
  * @property {number} [maxFiles]
  * @property {boolean | CropOptions} [crop] crop each photo before it is sent
+ * @property {boolean | { tools?: string[], colors?: string[] }} [editor] mark, blur, pixelate and remove parts
+ *   before upload; on by default when `crop` is on. Tools: pen, highlighter, arrow, rect, ellipse, text,
+ *   blur, pixelate, erase
  * @property {{ maxWidth?: number, maxHeight?: number, quality?: number, type?: string }} [downscale] shrink big photos in the browser first
  * @property {number} [concurrency] default 3
  * @property {number} [timeoutMs]
@@ -150,6 +170,13 @@ export function useImageppUpload(options = {}) {
   const keyRef = useRef(0);
   const batchRef = useRef({ first: 1, total: 0 }); // "Photo 2 of 3" while cropping a batch
   const crop = useMemo(() => cropSettings(options.crop), [options.crop]);
+  const editorKey = JSON.stringify(options.editor ?? null);
+  const editor = useMemo(
+    () => editorSettings(options.editor === undefined ? Boolean(options.crop) : options.editor),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [editorKey, Boolean(options.crop)],
+  );
+  const dialog = Boolean(crop || editor);
 
   useEffect(() => () => queue.cancelAll(), [queue]);
   useEffect(() => () => pendingRef.current.forEach((p) => p.image.close()), []);
@@ -165,12 +192,20 @@ export function useImageppUpload(options = {}) {
   };
 
   const enqueue = useCallback(
-    async (file, image, c, rotation) => {
+    async (file, image, c, rotation, edits = []) => {
       const out = optsRef.current.downscale ?? {};
       try {
-        if (needsRender(image, c, rotation, out)) {
-          const r = await renderImage(image, { crop: c, rotation, inputType: typeOf(file), name: file.name, ...out });
-          queue.add([{ file: r.blob, name: r.name, width: r.width, height: r.height, meta: { originalName: file.name } }]);
+        if (needsRender(image, c, rotation, out, edits)) {
+          const r = await renderImage(image, { crop: c, rotation, edits, inputType: typeOf(file), name: file.name, ...out });
+          queue.add([
+            {
+              file: r.blob,
+              name: r.name,
+              width: r.width,
+              height: r.height,
+              meta: { originalName: file.name, edits: edits.length, switchedType: r.switchedType },
+            },
+          ]);
         } else {
           queue.add([{ file, name: file.name, width: image.width, height: image.height }]);
         }
@@ -197,7 +232,7 @@ export function useImageppUpload(options = {}) {
         try {
           const v = await validateFile(file, rules, labels, { decode: o.decode });
           if (!v.ok) rejected.push(v.rejection);
-          else if (crop) accepted.push({ key: ++keyRef.current, file, image: v.image });
+          else if (dialog) accepted.push({ key: ++keyRef.current, file, image: v.image });
           else await enqueue(file, v.image, null, 0);
         } catch (e) {
           rejected.push({ code: "notImage", name: file.name, message: labels.notImage(file.name || "file") });
@@ -220,7 +255,7 @@ export function useImageppUpload(options = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       queue,
-      crop,
+      dialog,
       labels,
       enqueue,
       options.accept,
@@ -246,6 +281,7 @@ export function useImageppUpload(options = {}) {
     pending,
     preparing,
     crop,
+    editor,
     labels,
     queue,
     summary: queue.summary(),
@@ -254,15 +290,15 @@ export function useImageppUpload(options = {}) {
     cropCount: pending.length ? batchRef.current.total : 0,
     isUploading: items.some((it) => it.status === "queued" || it.status === "signing" || it.status === "uploading"),
     addFiles,
-    /** finish cropping the first pending photo @param {{ crop: Crop, rotation: number }} r */
+    /** finish cropping / editing the first pending photo @param {{ crop: Crop, rotation: number, edits?: import("./edit.js").EditOp[] }} r */
     confirmCrop: async (r) => {
       const p = takePending();
-      if (p) await enqueue(p.file, p.image, r.crop, r.rotation);
+      if (p) await enqueue(p.file, p.image, r.crop, r.rotation, r.edits ?? []);
     },
-    /** upload the first pending photo as it is */
-    skipCrop: async () => {
+    /** upload the first pending photo uncropped (its edits, if any, are kept) @param {{ edits?: import("./edit.js").EditOp[] }} [r] */
+    skipCrop: async (r) => {
       const p = takePending();
-      if (p) await enqueue(p.file, p.image, null, 0);
+      if (p) await enqueue(p.file, p.image, null, 0, r?.edits ?? []);
     },
     /** drop the first pending photo */
     cancelCrop: () => takePending()?.image.close(),
@@ -299,8 +335,11 @@ const CURSORS = {
  * @param {string} [props.start] the shape to start with
  * @param {number | null} [props.customAspect]
  * @param {boolean} [props.required] no "Skip cropping"
- * @param {(r: { crop: Crop, rotation: number }) => void} props.onConfirm
- * @param {() => void} [props.onSkip]
+ * @param {(r: { crop: Crop, rotation: number, edits: import("./edit.js").EditOp[] }) => void} props.onConfirm
+ * @param {(r: { edits: import("./edit.js").EditOp[] }) => void} [props.onSkip]
+ * @param {boolean} [props.cropEnabled] false: only the editor (the whole photo is kept)
+ * @param {{ tools: string[], colors: string[] } | null} [props.editor] from editorSettings(); null = no editor
+ * @param {string} [props.inputType] e.g. "image/jpeg" (to say when removed parts make it a PNG)
  * @param {() => void} props.onCancel
  * @param {number} [props.index] 1-based, when several photos wait
  * @param {number} [props.count]
@@ -318,8 +357,30 @@ export function Cropper(props) {
     onCancel,
     index,
     count,
+    cropEnabled = true,
+    editor = null,
+    inputType,
   } = props;
   const labels = useMemo(() => mergeLabels(props.labels), [props.labels]);
+  const [mode, setMode] = useState(cropEnabled ? "crop" : "edit");
+  const editing = mode === "edit" && Boolean(editor);
+  const [edits, setEdits] = useState(emptyEdits);
+  const [tool, setTool] = useState(editor?.tools[0] ?? "pen");
+  const [color, setColor] = useState(editor?.colors[0] ?? "#ef4444");
+  const [size, setSize] = useState(4);
+  const [strength, setStrength] = useState(5);
+  const [areaMode, setAreaMode] = useState("brush");
+  const [eraseFill, setEraseFill] = useState(false);
+  const [live, setLive] = useState(/** @type {import("./edit.js").EditOp | null} */ (null));
+  const liveRef = useRef(/** @type {import("./edit.js").EditOp | null} */ (null));
+  const textRef = useRef(/** @type {any} */ (null)); // the open text box, read by commit (no stale closures)
+  const [textBox, setTextBoxState] = useState(
+    /** @type {{ left: number, top: number, at: [number, number], value: string } | null} */ (null),
+  );
+  const setTextBox = (tb) => {
+    textRef.current = tb;
+    setTextBoxState(tb);
+  };
   const titleId = useId();
   const helpId = useId();
   const [rotation, setRotation] = useState(0);
@@ -338,8 +399,8 @@ export function Cropper(props) {
   const [preview, setPreview] = useState(/** @type {CanvasImageSource | null} */ (null));
   const drag = useRef(/** @type {any} */ (null));
   const pointers = useRef(new Map());
-  const state = useRef({ crop, dims, aspect });
-  state.current = { crop, dims, aspect };
+  const state = useRef({ crop, dims, aspect, editing: false });
+  state.current = { crop, dims, aspect, editing };
 
   // a smaller copy to draw while cropping (big photos stay smooth); the result uses the full image
   useEffect(() => {
@@ -395,10 +456,27 @@ export function Cropper(props) {
   const view = useRef({ scale, ox, oy });
   view.current = { scale, ox, oy };
 
+  // the preview with the edits drawn in (redone only when the edits change)
+  const previewScale = preview
+    ? /** @type {any} */ (preview.width || /** @type {any} */ (preview).naturalWidth || image.width) / image.width
+    : 1;
+  const editedPreview = useMemo(
+    () => (preview && edits.ops.length ? editedCanvas(preview, image.width, image.height, edits.ops, previewScale) : null),
+    [preview, edits.ops, image, previewScale],
+  );
+
   // draw
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !box.w || !preview) return;
+    let pic = editedPreview ?? preview;
+    if (live) {
+      // the stroke being drawn, on a copy
+      const tmp = makeCanvas(image.width * previewScale, image.height * previewScale);
+      tmp.getContext("2d").drawImage(/** @type {any} */ (pic), 0, 0, tmp.width, tmp.height);
+      applyEdits(tmp, [live], tmp.width / image.width);
+      pic = /** @type {any} */ (tmp);
+    }
     const dpr = Math.min(3, globalThis.devicePixelRatio || 1);
     canvas.width = Math.round(box.w * dpr);
     canvas.height = Math.round(box.h * dpr);
@@ -410,9 +488,25 @@ export function Cropper(props) {
     g.translate(ox, oy);
     g.scale(scale, scale);
     g.imageSmoothingQuality = "high";
+    if (hasTransparency(edits.ops) || (live && hasTransparency([live]))) {
+      // see-through parts show a chequerboard
+      const t = makeCanvas(16, 16);
+      const tg = t.getContext("2d");
+      tg.fillStyle = "#e2e8f0";
+      tg.fillRect(0, 0, 16, 16);
+      tg.fillStyle = "#94a3b8";
+      tg.fillRect(0, 0, 8, 8);
+      tg.fillRect(8, 8, 8, 8);
+      g.save();
+      g.scale(1 / scale, 1 / scale);
+      g.fillStyle = /** @type {any} */ (g.createPattern(/** @type {any} */ (t), "repeat"));
+      g.fillRect(0, 0, dims.width * scale, dims.height * scale);
+      g.restore();
+    }
     applyRotation(g, image.width, image.height, rotation);
-    g.drawImage(preview, 0, 0, image.width, image.height);
+    g.drawImage(/** @type {any} */ (pic), 0, 0, image.width, image.height);
     g.restore();
+    if (editing && !cropEnabled) return; // editor only: the whole photo, no frame
     const cx = ox + crop.x * scale;
     const cy = oy + crop.y * scale;
     const cw = crop.w * scale;
@@ -423,9 +517,21 @@ export function Cropper(props) {
     g.rect(ox, oy, dims.width * scale, dims.height * scale);
     if (circle) g.ellipse(cx + cw / 2, cy + ch / 2, cw / 2, ch / 2, 0, 0, Math.PI * 2);
     else g.rect(cx, cy, cw, ch);
-    g.fillStyle = "rgba(15,23,42,0.62)";
+    g.fillStyle = editing ? "rgba(15,23,42,0.35)" : "rgba(15,23,42,0.62)";
     g.fill("evenodd");
     g.restore();
+    if (editing) {
+      // while editing: only a thin frame shows what the crop keeps
+      g.setLineDash([6, 4]);
+      g.strokeStyle = "rgba(255,255,255,0.8)";
+      g.lineWidth = 1;
+      if (circle) {
+        g.beginPath();
+        g.ellipse(cx + cw / 2, cy + ch / 2, cw / 2, ch / 2, 0, 0, Math.PI * 2);
+        g.stroke();
+      } else g.strokeRect(cx, cy, cw, ch);
+      return;
+    }
     // frame, thirds, handles
     g.strokeStyle = "rgba(255,255,255,0.95)";
     g.lineWidth = 1.5;
@@ -447,7 +553,24 @@ export function Cropper(props) {
     g.stroke();
     g.fillStyle = "#fff";
     for (const [hx, hy] of handlePoints(cx, cy, cw, ch)) g.fillRect(hx - 5, hy - 5, 10, 10);
-  }, [box, preview, crop, rotation, scale, ox, oy, image, dims.width, dims.height, circle]);
+  }, [
+    box,
+    preview,
+    editedPreview,
+    live,
+    editing,
+    cropEnabled,
+    previewScale,
+    crop,
+    rotation,
+    scale,
+    ox,
+    oy,
+    image,
+    dims.width,
+    dims.height,
+    circle,
+  ]);
 
   // wheel zoom (non-passive, so the page does not scroll)
   useEffect(() => {
@@ -455,6 +578,7 @@ export function Cropper(props) {
     if (!el) return;
     const onWheel = (e) => {
       e.preventDefault();
+      if (state.current.editing) return;
       const { crop: c, dims: d, aspect: a } = state.current;
       const p = toImage(e, el);
       setCrop(zoomCrop(c, Math.exp(-e.deltaY * 0.0015), d.width, d.height, a, p));
@@ -484,9 +608,103 @@ export function Cropper(props) {
     return null;
   }
 
+  // ---- editing: pointer -> source pixels
+  const sourcePoint = (e) => {
+    const el = stageRef.current;
+    const p = toImage(e, el);
+    const x = Math.min(Math.max(p.x, 0), dims.width);
+    const y = Math.min(Math.max(p.y, 0), dims.height);
+    return /** @type {[number, number]} */ (toSource([x, y], rotation, image.width, image.height));
+  };
+
+  const commitText = () => {
+    const tb = textRef.current;
+    if (!tb) return;
+    textRef.current = null;
+    if (tb.value.trim()) {
+      const op = {
+        tool: "text",
+        color,
+        size: toolWidth("text", size) / view.current.scale,
+        at: tb.at,
+        text: tb.value,
+        angle: (-rotation * Math.PI) / 180,
+      };
+      setEdits((st) => pushEdit(st, /** @type {any} */ (op)));
+    }
+    setTextBox(null);
+  };
+
+  const editDown = (e) => {
+    const el = stageRef.current;
+    if (!el) return;
+    if (e.button !== undefined && e.button > 0) return;
+    if (pointers.current.size > 0) {
+      // a second finger: no drawing (stops the stroke)
+      pointers.current.set(e.pointerId, true);
+      liveRef.current = null;
+      setLive(null);
+      return;
+    }
+    pointers.current.set(e.pointerId, true);
+    el.setPointerCapture?.(e.pointerId);
+    const at = sourcePoint(e);
+    if (tool === "text") {
+      e.preventDefault(); // keep the focus in the new text box (no focus move to the stage)
+      commitText();
+      const r = el.getBoundingClientRect();
+      setTextBox({ left: e.clientX - r.left, top: e.clientY - r.top, at, value: "" });
+      return;
+    }
+    const k = view.current.scale;
+    const width = toolWidth(tool, size) / k;
+    const area = AREA_TOOLS.includes(tool);
+    /** @type {any} */
+    let op;
+    if (area) {
+      const extra = {
+        strength: tool === "erase" ? undefined : strengthPixels(/** @type {any} */ (tool), strength, image.width, image.height),
+        fill: tool === "erase" ? (eraseFill ? color : null) : undefined,
+      };
+      op =
+        areaMode === "rect"
+          ? { tool, mode: "rect", from: at, to: at, ...extra }
+          : { tool, mode: "brush", width, points: [at], ...extra };
+    } else if (tool === "pen" || tool === "highlighter") op = { tool, color, width, points: [at] };
+    else op = { tool, color, width, from: at, to: at };
+    liveRef.current = op;
+    setLive(op);
+  };
+
+  const editMove = (e) => {
+    const op = liveRef.current;
+    if (!op || !pointers.current.has(e.pointerId)) return;
+    const at = sourcePoint(e);
+    let next;
+    if (op.points) {
+      const last = op.points[op.points.length - 1];
+      if (Math.hypot(at[0] - last[0], at[1] - last[1]) * view.current.scale < 2) return;
+      next = { ...op, points: [...op.points, at] };
+    } else next = { ...op, to: at };
+    liveRef.current = next;
+    setLive(next);
+  };
+
+  const editUp = (e) => {
+    pointers.current.delete(e.pointerId);
+    const op = liveRef.current;
+    liveRef.current = null;
+    setLive(null);
+    if (op) setEdits((st) => pushEdit(st, op));
+  };
+
+  const undo = () => setEdits(undoEdit);
+  const redo = () => setEdits(redoEdit);
+
   const onPointerDown = (e) => {
     const el = stageRef.current;
     if (!el) return;
+    if (editing) return editDown(e);
     el.setPointerCapture?.(e.pointerId);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const { crop: c } = state.current;
@@ -507,6 +725,10 @@ export function Cropper(props) {
   const onPointerMove = (e) => {
     const el = stageRef.current;
     if (!el) return;
+    if (editing) {
+      el.style.cursor = tool === "text" ? "text" : "crosshair";
+      return editMove(e);
+    }
     if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const d = drag.current;
     const { dims: dm, aspect: a } = state.current;
@@ -530,6 +752,7 @@ export function Cropper(props) {
   };
 
   const onPointerUp = (e) => {
+    if (editing) return editUp(e);
     pointers.current.delete(e.pointerId);
     if (pointers.current.size === 0) drag.current = null;
     else if (pointers.current.size === 1) {
@@ -564,6 +787,13 @@ export function Cropper(props) {
   const zoomBy = (f) => setCrop((c) => zoomCrop(c, f, dims.width, dims.height, aspect));
 
   const onStageKey = (e) => {
+    if (editing) {
+      if (e.key === "Enter" && !textBox) {
+        e.preventDefault();
+        onConfirm({ crop, rotation, edits: edits.ops });
+      }
+      return;
+    }
     const step = (e.shiftKey ? 0.1 : 0.02) * Math.max(dims.width, dims.height);
     const k = e.key;
     let used = true;
@@ -574,13 +804,20 @@ export function Cropper(props) {
     else if (k === "+" || k === "=") zoomBy(1.1);
     else if (k === "-" || k === "_") zoomBy(1 / 1.1);
     else if (k === "r" || k === "R") turn();
-    else if (k === "Enter") onConfirm({ crop, rotation });
+    else if (k === "Enter") onConfirm({ crop, rotation, edits: edits.ops });
     else used = false;
     if (used) e.preventDefault();
   };
 
   // Escape closes; Tab stays inside the dialog
   const onDialogKey = (e) => {
+    const typing = /** @type {HTMLElement} */ (e.target)?.classList?.contains("ipp-textbox");
+    if (editor && !typing && (e.ctrlKey || e.metaKey) && (e.key === "z" || e.key === "Z" || e.key === "y" || e.key === "Y")) {
+      e.preventDefault();
+      if (e.key === "y" || e.key === "Y" || e.shiftKey) redo();
+      else undo();
+      return;
+    }
     if (e.key === "Escape") {
       e.preventDefault();
       onCancel();
@@ -613,9 +850,37 @@ export function Cropper(props) {
       h(
         "div",
         { className: "ipp-dialog-head" },
-        h("h2", { id: titleId }, labels.cropTitle),
+        h("h2", { id: titleId }, editor ? (cropEnabled ? labels.cropAndEditTitle : labels.editTitle) : labels.cropTitle),
         count > 1 ? h("span", { className: "ipp-hint" }, labels.cropCount(index ?? 1, count)) : null,
       ),
+      editor && cropEnabled
+        ? h(
+            "div",
+            { className: "ipp-tabs", role: "tablist" },
+            [
+              ["crop", labels.cropTab],
+              ["edit", labels.editTab],
+            ].map(([m, text]) =>
+              h(
+                "button",
+                {
+                  key: m,
+                  type: "button",
+                  role: "tab",
+                  className: "ipp-tab",
+                  "aria-selected": mode === m,
+                  "data-mode": m,
+                  onClick: () => {
+                    if (textBox) commitText();
+                    setMode(m);
+                  },
+                },
+                text,
+                m === "edit" && edits.ops.length ? ` (${edits.ops.length})` : "",
+              ),
+            ),
+          )
+        : null,
       h(
         "div",
         {
@@ -623,11 +888,14 @@ export function Cropper(props) {
           ref: stageRef,
           tabIndex: 0,
           role: "application",
-          "aria-roledescription": "crop area",
-          "aria-label": labels.cropArea,
+          "aria-roledescription": editing ? "drawing area" : "crop area",
+          "aria-label": editing ? labels.drawArea : labels.cropArea,
           "aria-describedby": helpId,
           "data-crop": `${Math.round(crop.x)},${Math.round(crop.y)},${Math.round(crop.w)},${Math.round(crop.h)}`,
           "data-rotation": rotation,
+          "data-size": `${dims.width}x${dims.height}`,
+          "data-mode": editing ? "edit" : "crop",
+          "data-edits": edits.ops.length,
           onPointerDown,
           onPointerMove,
           onPointerUp,
@@ -635,67 +903,323 @@ export function Cropper(props) {
           onKeyDown: onStageKey,
         },
         h("canvas", { ref: canvasRef, "aria-hidden": "true" }),
-      ),
-      h("p", { id: helpId, className: "ipp-sr" }, labels.cropArea),
-      h(
-        "div",
-        { className: "ipp-tools" },
-        shapes.length > 1
-          ? h(
-              "div",
-              { className: "ipp-chips", role: "radiogroup", "aria-label": labels.aspect },
-              shapes.map((k) =>
-                h(
-                  "button",
-                  {
-                    key: k,
-                    type: "button",
-                    className: "ipp-chip",
-                    role: "radio",
-                    "aria-checked": shape === k,
-                    onClick: () => chooseShape(k),
-                  },
-                  shapeLabel(k),
-                ),
-              ),
-            )
+        textBox
+          ? h("input", {
+              className: "ipp-textbox",
+              autoFocus: true,
+              ref: (el) => {
+                if (el && document.activeElement !== el) requestAnimationFrame(() => el.isConnected && el.focus());
+              },
+              value: textBox.value,
+              placeholder: labels.textPlaceholder,
+              "aria-label": labels.text,
+              style: {
+                left: textBox.left,
+                top: textBox.top,
+                color,
+                fontSize: Math.max(12, Math.min(48, toolWidth("text", size))),
+              },
+              onPointerDown: (e) => e.stopPropagation(),
+              onChange: (e) => setTextBox({ ...textBox, value: e.target.value }),
+              onKeyDown: (e) => {
+                e.stopPropagation();
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  commitText();
+                  stageRef.current?.focus();
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  setTextBox(null);
+                  stageRef.current?.focus();
+                }
+              },
+              onBlur: () => commitText(),
+            })
           : null,
-        h(
-          "div",
-          { className: "ipp-zoom" },
-          h(
-            "button",
-            { type: "button", className: "ipp-icon-btn", "aria-label": labels.zoomOut, onClick: () => zoomBy(1 / 1.2) },
-            "−",
-          ),
-          h("input", {
-            type: "range",
-            min: 1,
-            max: maxZoom,
-            step: 0.01,
-            value: Math.min(maxZoom, Math.max(1, zoom)),
-            "aria-label": labels.zoom,
-            onChange: (e) => setCrop((c) => setZoom(c, Number(e.target.value), dims.width, dims.height, aspect)),
-          }),
-          h(
-            "button",
-            { type: "button", className: "ipp-icon-btn", "aria-label": labels.zoomIn, onClick: () => zoomBy(1.2) },
-            "+",
-          ),
-        ),
-        h("button", { type: "button", className: "ipp-icon-btn", onClick: turn }, `⟳ ${labels.rotate}`),
-        h("button", { type: "button", className: "ipp-icon-btn", onClick: reset }, labels.reset),
       ),
+      h("p", { id: helpId, className: "ipp-sr" }, editing ? labels.drawArea : labels.cropArea),
+      editing
+        ? h(EditBar, {
+            labels,
+            editor,
+            tool,
+            setTool: (t) => {
+              if (textBox) commitText();
+              setTool(t);
+            },
+            color,
+            setColor,
+            size,
+            setSize,
+            strength,
+            setStrength,
+            areaMode,
+            setAreaMode,
+            eraseFill,
+            setEraseFill,
+            canUndo: edits.ops.length > 0,
+            canRedo: edits.undone.length > 0,
+            undo,
+            redo,
+            clear: () => setEdits(clearEdits),
+            turn,
+            count: edits.ops.length,
+            note: hasTransparency(edits.ops) && (!inputType || inputType === "image/jpeg") ? labels.transparentNote : "",
+          })
+        : null,
+      editing
+        ? null
+        : h(
+            "div",
+            { className: "ipp-tools" },
+            shapes.length > 1
+              ? h(
+                  "div",
+                  { className: "ipp-chips", role: "radiogroup", "aria-label": labels.aspect },
+                  shapes.map((k) =>
+                    h(
+                      "button",
+                      {
+                        key: k,
+                        type: "button",
+                        className: "ipp-chip",
+                        role: "radio",
+                        "aria-checked": shape === k,
+                        onClick: () => chooseShape(k),
+                      },
+                      shapeLabel(k),
+                    ),
+                  ),
+                )
+              : null,
+            h(
+              "div",
+              { className: "ipp-zoom" },
+              h(
+                "button",
+                { type: "button", className: "ipp-icon-btn", "aria-label": labels.zoomOut, onClick: () => zoomBy(1 / 1.2) },
+                "−",
+              ),
+              h("input", {
+                type: "range",
+                min: 1,
+                max: maxZoom,
+                step: 0.01,
+                value: Math.min(maxZoom, Math.max(1, zoom)),
+                "aria-label": labels.zoom,
+                onChange: (e) => setCrop((c) => setZoom(c, Number(e.target.value), dims.width, dims.height, aspect)),
+              }),
+              h(
+                "button",
+                { type: "button", className: "ipp-icon-btn", "aria-label": labels.zoomIn, onClick: () => zoomBy(1.2) },
+                "+",
+              ),
+            ),
+            h("button", { type: "button", className: "ipp-icon-btn", onClick: turn }, `⟳ ${labels.rotate}`),
+            h("button", { type: "button", className: "ipp-icon-btn", onClick: reset }, labels.reset),
+          ),
       h(
         "div",
         { className: "ipp-foot" },
         h("button", { type: "button", className: "ipp-btn secondary", onClick: onCancel }, labels.cancelCrop),
-        !required && onSkip
-          ? h("button", { type: "button", className: "ipp-btn secondary", onClick: onSkip }, labels.useWhole)
+        !required && onSkip && cropEnabled
+          ? h(
+              "button",
+              { type: "button", className: "ipp-btn secondary", onClick: () => onSkip({ edits: edits.ops }) },
+              labels.useWhole,
+            )
           : null,
-        h("button", { type: "button", className: "ipp-btn", onClick: () => onConfirm({ crop, rotation }) }, labels.confirm),
+        h(
+          "button",
+          {
+            type: "button",
+            className: "ipp-btn",
+            "data-ipp": "confirm",
+            onClick: () => onConfirm({ crop, rotation, edits: edits.ops }),
+          },
+          labels.confirm,
+        ),
       ),
     ),
+  );
+}
+
+const TOOL_GLYPHS = {
+  pen: "✎",
+  highlighter: "▬",
+  arrow: "↗",
+  rect: "▭",
+  ellipse: "◯",
+  text: "T",
+  blur: "◌",
+  pixelate: "▦",
+  erase: "⌫",
+};
+
+function Chips({ label, options, value, onChange }) {
+  return h(
+    "div",
+    { className: "ipp-chips", role: "radiogroup", "aria-label": label },
+    options.map(([v, text]) =>
+      h(
+        "button",
+        {
+          key: v,
+          type: "button",
+          className: "ipp-chip",
+          role: "radio",
+          "aria-checked": value === v,
+          onClick: () => onChange(v),
+          "data-value": v,
+        },
+        text,
+      ),
+    ),
+  );
+}
+
+/** The editor's toolbar: tools, colours, size, strength, undo / redo. */
+function EditBar(p) {
+  const { labels: L, editor, tool } = p;
+  const area = AREA_TOOLS.includes(tool);
+  const usesColor = !area || (tool === "erase" && p.eraseFill);
+  const usesSize = !(area && p.areaMode === "rect");
+  return h(
+    "div",
+    { className: "ipp-editbar" },
+    h(
+      "div",
+      { className: "ipp-toolrow", role: "radiogroup", "aria-label": L.tools },
+      editor.tools.map((t) =>
+        h(
+          "button",
+          {
+            key: t,
+            type: "button",
+            className: "ipp-tool",
+            role: "radio",
+            "aria-checked": tool === t,
+            "data-tool": t,
+            title: L[t],
+            onClick: () => p.setTool(t),
+          },
+          h("span", { className: "ipp-glyph", "aria-hidden": "true" }, TOOL_GLYPHS[t]),
+          L[t],
+        ),
+      ),
+    ),
+    h(
+      "div",
+      { className: "ipp-toolrow" },
+      area
+        ? h(Chips, {
+            label: L.tools,
+            options: [
+              ["brush", L.brush],
+              ["rect", L.box],
+            ],
+            value: p.areaMode,
+            onChange: p.setAreaMode,
+          })
+        : null,
+      tool === "erase"
+        ? h(Chips, {
+            label: L.erase,
+            options: [
+              ["transparent", L.transparent],
+              ["fill", L.fillColor],
+            ],
+            value: p.eraseFill ? "fill" : "transparent",
+            onChange: (v) => p.setEraseFill(v === "fill"),
+          })
+        : null,
+      usesColor
+        ? h(
+            "div",
+            { className: "ipp-swatches", role: "radiogroup", "aria-label": L.color },
+            editor.colors.map((c) =>
+              h("button", {
+                key: c,
+                type: "button",
+                className: "ipp-swatch",
+                role: "radio",
+                "aria-checked": p.color.toLowerCase() === c.toLowerCase(),
+                "aria-label": c,
+                "data-color": c,
+                style: { background: c },
+                onClick: () => p.setColor(c),
+              }),
+            ),
+            h("input", {
+              type: "color",
+              "aria-label": L.customColor,
+              value: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : "#ef4444",
+              onChange: (e) => p.setColor(e.target.value),
+            }),
+          )
+        : null,
+      usesSize
+        ? h(
+            "label",
+            { className: "ipp-slider" },
+            L.size,
+            h("input", {
+              type: "range",
+              min: 1,
+              max: 20,
+              step: 1,
+              value: p.size,
+              "data-ipp": "size",
+              onChange: (e) => p.setSize(Number(e.target.value)),
+            }),
+          )
+        : null,
+      tool === "blur" || tool === "pixelate"
+        ? h(
+            "label",
+            { className: "ipp-slider" },
+            L.strength,
+            h("input", {
+              type: "range",
+              min: 1,
+              max: 10,
+              step: 1,
+              value: p.strength,
+              "data-ipp": "strength",
+              onChange: (e) => p.setStrength(Number(e.target.value)),
+            }),
+          )
+        : null,
+    ),
+    h(
+      "div",
+      { className: "ipp-toolrow" },
+      h(
+        "button",
+        { type: "button", className: "ipp-tool", onClick: p.undo, disabled: !p.canUndo, "data-ipp": "undo", title: "Ctrl+Z" },
+        `↶ ${L.undo}`,
+      ),
+      h(
+        "button",
+        {
+          type: "button",
+          className: "ipp-tool",
+          onClick: p.redo,
+          disabled: !p.canRedo,
+          "data-ipp": "redo",
+          title: "Ctrl+Shift+Z",
+        },
+        `↷ ${L.redo}`,
+      ),
+      h(
+        "button",
+        { type: "button", className: "ipp-tool", onClick: p.clear, disabled: !p.canUndo, "data-ipp": "clear" },
+        L.clearEdits,
+      ),
+      h("button", { type: "button", className: "ipp-tool", onClick: p.turn, "data-ipp": "turn" }, `⟳ ${L.rotate}`),
+      p.count ? h("span", { className: "ipp-hint", "aria-live": "polite" }, L.editsCount(p.count)) : null,
+    ),
+    p.note ? h("p", { className: "ipp-note", role: "status" }, p.note) : null,
   );
 }
 
@@ -797,14 +1321,17 @@ function Rejections({ list, labels, onDismiss }) {
 
 function CropperFor({ up, labels }) {
   const p = up.pending[0];
-  if (!p || !up.crop) return null;
+  if (!p || !(up.crop || up.editor)) return null;
   return h(Cropper, {
     key: p.key,
     image: p.image,
-    aspects: up.crop.aspects,
-    start: up.crop.start,
-    customAspect: up.crop.custom,
-    required: up.crop.required,
+    cropEnabled: Boolean(up.crop),
+    editor: up.editor,
+    inputType: typeOf(p.file),
+    aspects: up.crop ? up.crop.aspects : ["free"],
+    start: up.crop?.start,
+    customAspect: up.crop?.custom ?? null,
+    required: up.crop ? up.crop.required : false,
     labels,
     index: up.cropIndex,
     count: up.cropCount,
@@ -905,6 +1432,7 @@ export function UploadWidget(props) {
     maxHeight,
     maxFiles,
     crop,
+    editor,
     downscale,
     concurrency,
     timeoutMs,
@@ -937,6 +1465,7 @@ export function UploadWidget(props) {
     maxHeight,
     maxFiles,
     crop,
+    editor,
     downscale,
     concurrency,
     timeoutMs,
@@ -1111,7 +1640,7 @@ export function UploadWidget(props) {
  *
  * @param {Omit<UploadOptions, "crop" | "maxFiles"> & {
  *   id?: string | null, name: string, size?: number, unstyled?: boolean, className?: string
- * }} props `id` = the current avatar's image id (or none: initials)
+ * }} props `id` = the current avatar's image id (or none: initials). `editor` is off unless you pass it.
  */
 export function AvatarUploader(props) {
   const {
@@ -1138,6 +1667,7 @@ export function AvatarUploader(props) {
     onReject,
     labels: customLabels,
     decode,
+    editor = false,
     unstyled,
     className,
     ...rest
@@ -1165,6 +1695,7 @@ export function AvatarUploader(props) {
     labels: customLabels,
     decode,
     crop: { circle: true, required: true },
+    editor,
     onUpload: (r, it) => {
       if (r?.id) setCurrent(r.id);
       onUpload?.(r, it);

@@ -27,4 +27,8 @@ the page (default `*`). Set the widget's `maxBytes` to the server's `MAX_UPLOAD_
 bigger uploads are cut off by the server before it can answer, and the browser only sees a network error.
 
 What to try: drop several photos, crop them (drag, corners, wheel / pinch, + −, arrow keys, R to turn),
-paste a screenshot with Ctrl+V, cancel and retry uploads, change the profile photo, switch to Hindi.
+open the Edit tab (pen, arrow, text, blur or pixelate a face, remove a part, undo / redo), paste a
+screenshot with Ctrl+V, cancel and retry uploads, change the profile photo, switch to Hindi.
+
+`e2e.mjs` checks all of this in Chromium (desktop and phone size) and then looks at the pixels that
+arrived on the imagepp server.

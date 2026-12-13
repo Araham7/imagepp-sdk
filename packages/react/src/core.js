@@ -4,5 +4,6 @@
  */
 export * from "./upload.js";
 export * from "./crop.js";
+export * from "./edit.js";
 export { defaultLabels, mergeLabels } from "./labels.js";
 export { widgetCss, injectStyles } from "./styles.js";

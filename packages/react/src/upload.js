@@ -13,6 +13,7 @@
  */
 import { drawCrop, initialCrop, outputSize, roundCrop, rotatedSize } from "./crop.js";
 import { defaultLabels } from "./labels.js";
+import { editedCanvas, hasTransparency, makeCanvas } from "./edit.js";
 
 /** Formats the imagepp server accepts. */
 export const DEFAULT_ACCEPT = ["image/jpeg", "image/png", "image/webp"];
@@ -269,22 +270,16 @@ export async function validateFile(file, rules = {}, labels = defaultLabels, o =
  * @param {import("./crop.js").Crop | null} crop
  * @param {number} rotation
  * @param {OutputOptions} [out]
+ * @param {import("./edit.js").EditOp[]} [edits] marks, blur, erase ...
  * @returns {boolean}
  */
-export function needsRender(image, crop, rotation, out = {}) {
+export function needsRender(image, crop, rotation, out = {}, edits = []) {
+  if (edits && edits.length) return true;
   if (rotation % 360 !== 0) return true;
   if (crop && (crop.x > 0.5 || crop.y > 0.5 || crop.w < image.width - 0.5 || crop.h < image.height - 0.5)) return true;
   if (out.maxWidth && image.width > out.maxWidth) return true;
   if (out.maxHeight && image.height > out.maxHeight) return true;
   return Boolean(out.type);
-}
-
-function makeCanvas(w, h) {
-  if (typeof OffscreenCanvas === "function") return new OffscreenCanvas(w, h);
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  return c;
 }
 
 function toBlob(canvas, type, quality) {
@@ -295,30 +290,48 @@ function toBlob(canvas, type, quality) {
 }
 
 /**
- * Crop, turn and shrink in the browser; returns the new file (EXIF and GPS are gone too, since only
+ * The output type: the input's (else JPEG), but never JPEG when an edit cut a transparent hole (PNG,
+ * or WebP when the input was WebP), so the hole is not silently filled with white.
+ * @param {string | undefined} wanted OutputOptions.type
+ * @param {string | undefined} inputType
+ * @param {boolean} transparent
+ * @returns {{ type: string, switched: boolean }}
+ */
+export function outputType(wanted, inputType, transparent) {
+  const keep = ["image/jpeg", "image/png", "image/webp"];
+  const type = wanted ?? (keep.includes(inputType ?? "") ? inputType : "image/jpeg");
+  if (transparent && type === "image/jpeg")
+    return { type: inputType === "image/webp" ? "image/webp" : "image/png", switched: true };
+  return { type, switched: false };
+}
+
+/**
+ * Edit, crop, turn and shrink in the browser; returns the new file (EXIF and GPS are gone too, since only
  * pixels are kept).
  * @param {DecodedImage} image
- * @param {{ crop?: import("./crop.js").Crop | null, rotation?: number, inputType?: string, name?: string } & OutputOptions} [o]
- * @returns {Promise<{ blob: Blob, width: number, height: number, name: string }>}
+ * @param {{ crop?: import("./crop.js").Crop | null, rotation?: number, edits?: import("./edit.js").EditOp[], inputType?: string, name?: string } & OutputOptions} [o]
+ * @returns {Promise<{ blob: Blob, width: number, height: number, name: string, type: string, switchedType: boolean }>}
  */
 export async function renderImage(image, o = {}) {
   const rotation = o.rotation ?? 0;
   const r = rotatedSize(image.width, image.height, rotation);
   const crop = roundCrop(o.crop ?? initialCrop(r.width, r.height), r.width, r.height);
   const size = outputSize(crop, o.maxWidth, o.maxHeight);
-  const keep = ["image/jpeg", "image/png", "image/webp"];
-  const type = o.type ?? (keep.includes(o.inputType ?? "") ? o.inputType : "image/jpeg");
+  const edits = o.edits ?? [];
+  const { type, switched } = outputType(o.type, o.inputType, hasTransparency(edits));
+  // edits go on the full-size upright photo first; then turn + crop + shrink as usual
+  const source = edits.length ? editedCanvas(image.source, image.width, image.height, edits) : image.source;
   const canvas = makeCanvas(size.width, size.height);
   const ctx = canvas.getContext("2d");
   if (type === "image/jpeg") {
     ctx.fillStyle = "#fff"; // JPEG has no transparency
     ctx.fillRect(0, 0, size.width, size.height);
   }
-  drawCrop(ctx, image.source, image.width, image.height, rotation, crop, size.width, size.height);
+  drawCrop(ctx, source, image.width, image.height, rotation, crop, size.width, size.height);
   const blob = await toBlob(canvas, type, o.quality ?? 0.9);
   const ext = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[type];
   const base = (o.name ?? "image").replace(/\.[a-z0-9]+$/i, "");
-  return { blob, width: size.width, height: size.height, name: `${base}.${ext}` };
+  return { blob, width: size.width, height: size.height, name: `${base}.${ext}`, type, switchedType: switched };
 }
 
 // ------------------------------------------------------------------------------------ the queue

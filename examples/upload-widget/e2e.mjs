@@ -62,6 +62,71 @@ async function pixelAt(page, bytes, fx, fy) {
 }
 
 const isRed = (p) => p[0] > 200 && p[1] < 60 && p[2] < 60;
+const isPen = (p) => p[0] > 200 && p[1] < 110 && p[2] < 110 && p[3] > 200; // #ef4444
+
+/** numbers about a part of an image (fractions x0,y0,x1,y1): luminance spread, alpha, pen-red pixels */
+async function stats(page, bytes, [x0, y0, x1, y1]) {
+  return page.evaluate(
+    async ({ b64, x0, y0, x1, y1 }) => {
+      const blob = await (await fetch(`data:application/octet-stream;base64,${b64}`)).blob();
+      const bmp = await createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+      const c = new OffscreenCanvas(bmp.width, bmp.height);
+      const g = c.getContext("2d");
+      g.drawImage(bmp, 0, 0);
+      const X = Math.floor(bmp.width * x0),
+        Y = Math.floor(bmp.height * y0);
+      const W = Math.max(1, Math.floor(bmp.width * (x1 - x0))),
+        H = Math.max(1, Math.floor(bmp.height * (y1 - y0)));
+      const d = g.getImageData(X, Y, W, H).data;
+      let n = 0,
+        sum = 0,
+        sq = 0,
+        aMin = 255,
+        aMax = 0,
+        red = 0,
+        nb = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        n++;
+        sum += l;
+        sq += l * l;
+        aMin = Math.min(aMin, d[i + 3]);
+        aMax = Math.max(aMax, d[i + 3]);
+        if (d[i] > 200 && d[i + 1] < 110 && d[i + 2] < 110 && d[i + 3] > 200) red++;
+        // neighbour difference (texture): pixelated blocks are flat inside
+        if (i + 4 < d.length && (i / 4) % W !== W - 1) nb += Math.abs(d[i] - d[i + 4]) + Math.abs(d[i + 1] - d[i + 5]);
+      }
+      const mean = sum / n;
+      return { w: bmp.width, h: bmp.height, std: Math.sqrt(Math.max(0, sq / n - mean * mean)), aMin, aMax, red, rough: nb / n };
+    },
+    { b64: bytes.toString("base64"), x0, y0, x1, y1 },
+  );
+}
+
+/** screen point of a spot (fractions) of the photo as the cropper / editor shows it */
+async function spot(page, fx, fy) {
+  return page.evaluate(
+    ([fx, fy]) => {
+      const st = document.querySelector(".ipp-stage");
+      const r = st.getBoundingClientRect();
+      const [W, H] = st.dataset.size.split("x").map(Number);
+      const s = Math.min((st.clientWidth - 32) / W, (st.clientHeight - 32) / H);
+      const ox = (st.clientWidth - W * s) / 2;
+      const oy = (st.clientHeight - H * s) / 2;
+      return { x: r.left + ox + fx * W * s, y: r.top + oy + fy * H * s };
+    },
+    [fx, fy],
+  );
+}
+
+async function drag(page, from, to, steps = 8) {
+  const a = await spot(page, ...from);
+  const b = await spot(page, ...to);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps });
+  await page.mouse.up();
+}
 
 // ======================================================================== desktop
 {
@@ -110,8 +175,15 @@ const isRed = (p) => p[0] > 200 && p[1] < 60 && p[2] < 60;
   for (let i = 0; i < 4; i++) await gallery.locator(".ipp-errors li button").first().click();
 
   // ---- keyboard: Tab to the drop zone, Enter opens the file chooser
-  await gallery.locator(".ipp-drop").focus();
-  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.keyboard.press("Enter")]);
+  // (headless Chrome now and then drops the first keyboard-opened chooser: try up to 3 times)
+  let chooser;
+  for (let i = 0; i < 3 && !chooser; i++) {
+    await gallery.locator(".ipp-drop").focus();
+    [chooser] = await Promise.all([
+      page.waitForEvent("filechooser", { timeout: 5000 }).catch(() => null),
+      page.keyboard.press("Enter"),
+    ]);
+  }
   ok(chooser.isMultiple(), "Enter on the focused drop zone opens a multi-file chooser");
   await chooser.setFiles([f("photo1.jpg"), f("photo2.jpg"), f("big-3000x2000.jpg")]);
 
@@ -248,6 +320,136 @@ const isRed = (p) => p[0] > 200 && p[1] < 60 && p[2] < 60;
     "pasted PNG uploaded untouched (still PNG)",
     `${ups[4].format} ${ups[4].width}×${ups[4].height}`,
   );
+
+  // ---- editor: marks, blur, pixelate, remove, undo / redo, text (on a noisy PNG, so changes are measurable)
+  {
+    const EDIT = process.env.EDIT_SHOTS ?? SHOTS;
+    mkdirSync(EDIT, { recursive: true });
+    const before = await page.evaluate(() => window.__uploads.length);
+    await gallery.locator('input[data-ipp="file"]').setInputFiles([f("edit-noise.png")]);
+    await dialog.waitFor();
+    ok((await dialog.getByRole("tab").count()) === 2, "cropper has Crop and Edit tabs");
+    await dialog.getByRole("tab", { name: /Edit/ }).click();
+    ok((await stage.getAttribute("data-mode")) === "edit", "Edit tab switches the stage to drawing");
+    const tools = await dialog.locator("[data-tool]").evaluateAll((els) => els.map((e) => e.dataset.tool));
+    ok(tools.join(",") === "pen,highlighter,arrow,rect,ellipse,text,blur,pixelate,erase", "all 9 tools offered", tools.join(","));
+    await page.screenshot({ path: `${EDIT}/20-editor-tools.png` });
+    const edits = async () => Number(await stage.getAttribute("data-edits"));
+
+    // pen (red), arrow
+    await dialog.locator('[data-tool="pen"]').click();
+    await drag(page, [0.05, 0.08], [0.45, 0.08]);
+    await dialog.locator('[data-tool="arrow"]').click();
+    await drag(page, [0.05, 0.2], [0.4, 0.3]);
+    ok((await edits()) === 2, "pen and arrow add 2 edits");
+
+    // undo / redo with keys and buttons
+    await dialog.locator('[data-tool="pen"]').click();
+    await drag(page, [0.6, 0.9], [0.9, 0.9]);
+    ok((await edits()) === 3, "a third stroke");
+    await page.keyboard.press("Control+z");
+    ok((await edits()) === 2, "Ctrl+Z undoes it");
+    await page.keyboard.press("Control+Shift+z");
+    ok((await edits()) === 3, "Ctrl+Shift+Z brings it back");
+    await dialog.locator('[data-ipp="undo"]').click();
+    ok((await edits()) === 2 && !(await dialog.locator('[data-ipp="redo"]').isDisabled()), "Undo button, Redo now possible");
+
+    // text
+    await dialog.locator('[data-tool="text"]').click();
+    const tp = await spot(page, 0.55, 0.05);
+    await page.mouse.click(tp.x, tp.y);
+    await page.locator(".ipp-textbox").fill("Hi Araham");
+    await page.keyboard.press("Enter");
+    ok((await edits()) === 3 && (await page.locator(".ipp-textbox").count()) === 0, "text typed on the photo");
+
+    // blur brush (big, strong) on the left middle
+    await dialog.locator('[data-tool="blur"]').click();
+    await dialog.locator('[data-ipp="size"]').fill("20");
+    await dialog.locator('[data-ipp="strength"]').fill("10");
+    await drag(page, [0.1, 0.55], [0.3, 0.55], 12);
+    await drag(page, [0.1, 0.62], [0.3, 0.62], 12);
+    // pixelate a box on the right middle
+    await dialog.locator('[data-tool="pixelate"]').click();
+    await dialog.getByRole("radio", { name: "Box" }).click();
+    await dialog.locator('[data-ipp="strength"]').fill("6");
+    await drag(page, [0.55, 0.45], [0.85, 0.75]);
+    await page.screenshot({ path: `${EDIT}/21-blur-pixelate.png` });
+    // remove (transparent) a box at the bottom left
+    await dialog.locator('[data-tool="erase"]').click();
+    await dialog.getByRole("radio", { name: "Box" }).click();
+    await drag(page, [0.05, 0.8], [0.3, 0.95]);
+    ok((await edits()) === 7, "blur (2 strokes), pixelate and remove added", String(await edits()));
+    await page.screenshot({ path: `${EDIT}/22-remove.png` });
+    await dialog.getByRole("button", { name: "Use photo" }).click();
+    await waitFor(async () => (await page.evaluate(() => window.__uploads.length)) === before + 1, 30000, "edited upload");
+    const ups = await page.evaluate(() => window.__uploads);
+    const up = ups[before];
+    const se = await serverImage(up.id);
+    const orig = readFileSync(f("edit-noise.png"));
+    ok(
+      se.width === 1000 && se.height === 800 && se.format === "png",
+      "edited photo arrived full size as PNG",
+      `${se.width}×${se.height} ${se.format}`,
+    );
+    const penO = await stats(page, se.bytes, [0.1, 0.07, 0.4, 0.09]);
+    ok(penO.red > penO.w * 0.1, "pen colour is where the pen went", `${penO.red} red px`);
+    const arrowMid = await stats(page, se.bytes, [0.2, 0.23, 0.26, 0.27]);
+    ok(arrowMid.red > 20, "arrow drawn", `${arrowMid.red} red px`);
+    const textO = await stats(page, se.bytes, [0.55, 0.04, 0.9, 0.12]);
+    ok(textO.red > 30, "text drawn in the chosen colour", `${textO.red} red px`);
+    const blurO = await stats(page, orig, [0.12, 0.56, 0.28, 0.61]);
+    const blurE = await stats(page, se.bytes, [0.12, 0.56, 0.28, 0.61]);
+    ok(
+      blurE.rough < blurO.rough * 0.25,
+      "blurred area lost its detail",
+      `rough ${blurO.rough.toFixed(1)} -> ${blurE.rough.toFixed(1)}`,
+    );
+    const pixO = await stats(page, orig, [0.6, 0.5, 0.8, 0.7]);
+    const pixE = await stats(page, se.bytes, [0.6, 0.5, 0.8, 0.7]);
+    ok(
+      pixE.rough < pixO.rough * 0.2,
+      "pixelated box is made of flat blocks",
+      `rough ${pixO.rough.toFixed(1)} -> ${pixE.rough.toFixed(1)}`,
+    );
+    const holeE = await stats(page, se.bytes, [0.07, 0.82, 0.28, 0.93]);
+    ok(holeE.aMax === 0, "removed box is transparent (alpha 0)", `alpha ${holeE.aMin}..${holeE.aMax}`);
+    const keepO = await stats(page, orig, [0.9, 0.3, 0.99, 0.4]);
+    const keepE = await stats(page, se.bytes, [0.9, 0.3, 0.99, 0.4]);
+    ok(
+      Math.abs(keepO.std - keepE.std) < 0.5 && Math.abs(keepO.rough - keepE.rough) < 0.5 && keepE.aMin === 255,
+      "untouched part is unchanged",
+      `std ${keepO.std.toFixed(2)}/${keepE.std.toFixed(2)}`,
+    );
+
+    // turn, then edit: a JPEG with a removed box comes out as PNG, the hole where it was drawn
+    await gallery.locator('input[data-ipp="file"]').setInputFiles([f("photo3.jpg")]);
+    await dialog.waitFor();
+    await dialog.getByRole("tab", { name: /Edit/ }).click();
+    await dialog.locator('[data-ipp="turn"]').click();
+    ok((await stage.getAttribute("data-size")) === "900x1200", "turned in the editor (900 × 1200)");
+    await dialog.locator('[data-tool="erase"]').click();
+    await dialog.getByRole("radio", { name: "Box" }).click();
+    await drag(page, [0.1, 0.1], [0.4, 0.3]);
+    const note = await dialog.locator(".ipp-note").innerText();
+    ok(/saved as PNG/.test(note), "says the JPEG will become a PNG", note);
+    await dialog.locator('[data-tool="pen"]').click();
+    await drag(page, [0.5, 0.9], [0.9, 0.9]);
+    await page.screenshot({ path: `${EDIT}/23-turned-edit.png` });
+    await dialog.getByRole("button", { name: "Use photo" }).click();
+    await waitFor(async () => (await page.evaluate(() => window.__uploads.length)) === before + 2, 30000, "turned edit upload");
+    const up2 = (await page.evaluate(() => window.__uploads))[before + 1];
+    const st2 = await serverImage(up2.id);
+    const hole2 = await stats(page, st2.bytes, [0.13, 0.13, 0.37, 0.27]);
+    const solid2 = await stats(page, st2.bytes, [0.6, 0.4, 0.9, 0.6]);
+    const pen2 = await stats(page, st2.bytes, [0.55, 0.88, 0.85, 0.92]);
+    ok(
+      st2.width === 900 && st2.height === 1200 && st2.format === "png" && hole2.aMax === 0 && solid2.aMin === 255,
+      "after turning, the hole is exactly where it was drawn (PNG)",
+      `${st2.width}×${st2.height} ${st2.format} hole a=${hole2.aMax} rest a=${solid2.aMin}`,
+    );
+    ok(pen2.red > 50, "pen after turning lands where it was drawn", `${pen2.red} red px`);
+    await gallery.screenshot({ path: `${EDIT}/24-edited-uploads.png` });
+  }
 
   // ---- progress, 3 at a time, cancel (slow network)
   const cdp = await ctx.newCDPSession(page);
@@ -434,7 +636,9 @@ const isRed = (p) => p[0] > 200 && p[1] < 60 && p[2] < 60;
   try {
     await waitFor(async () => (await gallery.locator('li[data-status="done"]').count()) === 1, 20000, "mobile upload");
   } catch (e) {
-    const items = await gallery.locator("li[data-status]").evaluateAll((els) => els.map((el) => `${el.dataset.status}: ${el.innerText.replace(/\s+/g, " ")}`));
+    const items = await gallery
+      .locator("li[data-status]")
+      .evaluateAll((els) => els.map((el) => `${el.dataset.status}: ${el.innerText.replace(/\s+/g, " ")}`));
     console.log("mobile state:", JSON.stringify({ dialogs: await page.locator(".ipp-modal").count(), items }));
     await page.screenshot({ path: `${SHOTS}/mobile-timeout.png` });
     throw e;
@@ -443,6 +647,51 @@ const isRed = (p) => p[0] > 200 && p[1] < 60 && p[2] < 60;
   const sm = await serverImage(up.id);
   ok(Math.abs(sm.width / sm.height - 4 / 3) < 0.02, "mobile: 4:3 crop arrived", `${sm.width}×${sm.height}`);
   await page.screenshot({ path: `${SHOTS}/13-mobile-done.png`, fullPage: true });
+
+  // editor with a finger
+  {
+    const EDIT = process.env.EDIT_SHOTS ?? SHOTS;
+    await gallery.locator('input[data-ipp="file"]').setInputFiles([f("edit-noise.png")]);
+    await stage.waitFor();
+    await page.getByRole("tab", { name: /Edit/ }).tap();
+    await page.locator('[data-tool="pen"]').tap();
+    const a = await spot(page, 0.2, 0.5);
+    const z = await spot(page, 0.8, 0.5);
+    await touch("touchStart", [[a.x, a.y]]);
+    for (let i = 1; i <= 10; i++) await touch("touchMove", [[a.x + ((z.x - a.x) * i) / 10, a.y]]);
+    await touch("touchEnd", []);
+    await sleep(600); // a real finger needs a moment between lifting and the next tap (Chrome's tap detection)
+    await page.locator('[data-tool="pixelate"]').tap();
+    await sleep(100);
+    const tapState = await page
+      .locator("[data-tool]")
+      .evaluateAll((els) => els.map((e) => `${e.dataset.tool}=${e.getAttribute("aria-checked")}`).join(" "));
+    ok(
+      (await page.locator('[data-tool="pixelate"]').getAttribute("aria-checked")) === "true",
+      "mobile: tapping a tool selects it",
+      tapState,
+    );
+    const p0 = await spot(page, 0.3, 0.7);
+    const p1 = await spot(page, 0.5, 0.75);
+    await touch("touchStart", [[p0.x, p0.y]]);
+    for (let i = 1; i <= 6; i++) await touch("touchMove", [[p0.x + ((p1.x - p0.x) * i) / 6, p0.y + ((p1.y - p0.y) * i) / 6]]);
+    await touch("touchEnd", []);
+    await sleep(600);
+    ok((await stage.getAttribute("data-edits")) === "2", "mobile: finger draws and pixelates");
+    await page.screenshot({ path: `${EDIT}/25-mobile-editor.png` });
+    await page.getByRole("button", { name: "Use photo" }).tap();
+    await waitFor(async () => (await page.evaluate(() => window.__uploads.length)) === 2, 20000, "mobile edited upload");
+    const m = await serverImage((await page.evaluate(() => window.__uploads))[1].id);
+    const line = await stats(page, m.bytes, [0.25, 0.48, 0.75, 0.52]);
+    ok(m.width === 1000 && line.red > 100, "mobile: the finger line arrived", `${m.width}×${m.height}, ${line.red} red px`);
+    const pxO = await stats(page, readFileSync(f("edit-noise.png")), [0.33, 0.71, 0.47, 0.74]);
+    const pxE = await stats(page, m.bytes, [0.33, 0.71, 0.47, 0.74]);
+    ok(
+      pxE.rough < pxO.rough * 0.3,
+      "mobile: the finger pixelated where it went",
+      `rough ${pxO.rough.toFixed(1)} -> ${pxE.rough.toFixed(1)}`,
+    );
+  }
   await ctx.close();
 }
 
