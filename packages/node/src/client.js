@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 
-import { deliveryPath, imageUrl, initialsUrl } from "@imagepp/js";
+import { deliveryPath, encodePath, imageUrl, initialsUrl, layer } from "@imagepp/js";
 
 import { resolveConfig } from "./config.js";
 import { uploadSignature, urlToken } from "./sign.js";
@@ -120,6 +120,18 @@ export class ImageppError extends Error {
  * @property {number} [revokedAt]
  * @property {string} [secret] only when created / rotated
  * @property {string} [connectionString]
+ */
+
+/**
+ * @typedef {Object} Watermark
+ * @property {string} name
+ * @property {string} layer
+ * @property {string[]} folders
+ * @property {string[]} tags
+ * @property {boolean} all
+ * @property {boolean} enabled
+ * @property {number} createdAt
+ * @property {number} updatedAt
  */
 
 function txText(t) {
@@ -532,6 +544,42 @@ export class Imagepp {
     await this.request("DELETE", `/api/v1/transforms/${encodeURIComponent(name)}`);
   }
 
+  // ------------------------------------------------------------------ automatic watermarks (imagepp 0.9)
+
+  /**
+   * @returns {Promise<Watermark[]>}
+   */
+  async watermarks() {
+    return (await this.request("GET", "/api/v1/watermarks")).watermarks;
+  }
+  /**
+   * @param {string} name
+   * @returns {Promise<Watermark>}
+   */
+  getWatermark(name) {
+    return this.request("GET", `/api/v1/watermarks/${encodeURIComponent(name)}`);
+  }
+  /**
+   * Save an automatic watermark (admin): every delivery of a matching image gets it.
+   *   imagepp.saveWatermark("shop", { image: "brand-logo", gravity: "south_east", opacity: 60, relativeWidth: 0.2 },
+   *                         { folders: ["products"] });
+   * @param {string} name
+   * @param {string | import("@imagepp/js").Overlay} layerOrText a layer component ("l_logo,g_south_east") or overlay options
+   * @param {{ folders?: string[], tags?: string[], all?: boolean, enabled?: boolean }} rules
+   * @returns {Promise<Watermark>}
+   */
+  saveWatermark(name, layerOrText, rules = {}) {
+    const text = typeof layerOrText === "string" ? layerOrText : layer(layerOrText);
+    return this.request("PUT", `/api/v1/watermarks/${encodeURIComponent(name)}`, { json: { layer: text, ...rules } });
+  }
+  /**
+   * @param {string} name
+   * @returns {Promise<void>}
+   */
+  async deleteWatermark(name) {
+    await this.request("DELETE", `/api/v1/watermarks/${encodeURIComponent(name)}`);
+  }
+
   // ------------------------------------------------------------------ apps, audit, health
 
   /**
@@ -626,7 +674,7 @@ export class Imagepp {
     const { appId, secret } = this.needSecret();
     const rest = deliveryPath(id, o);
     const expires = o.expiresIn ? now() + Math.floor(o.expiresIn) : 0;
-    return `${this.config.baseUrl}/img/${urlToken(appId, secret, rest, expires)}/${rest}`;
+    return `${this.config.baseUrl}/img/${urlToken(appId, secret, rest, expires)}/${encodePath(rest)}`;
   }
 
   /**

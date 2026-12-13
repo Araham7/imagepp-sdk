@@ -39,6 +39,17 @@ const { uploadUrl, fields } = imagepp.signUpload({ folder: "users/42", id: "user
 A browser then posts `fields` + `file` to `uploadUrl` (no key in the browser; it can't change any
 signed field). Errors are `ImageppError` with `.status` (HTTP, or 0 for network/timeouts) and `.body`.
 
+Watermarks (imagepp 0.9+, admin):
+
+```js
+// every delivery of an image in products/ (or a sub-folder) gets the logo - the plain URL too
+await imagepp.saveWatermark("shop", { image: "brand-logo", gravity: "south_east", opacity: 60, relativeWidth: 0.2 },
+                            { folders: ["products"] });       // or { tags: ["shop"] } / { all: true }
+await imagepp.watermarks();  await imagepp.getWatermark("shop");  await imagepp.deleteWatermark("shop");
+admin.signedUrl(id, { transformation: { noWatermark: true } });  // the clean picture: an admin app's signed URL only
+imagepp.url(id, { transformation: { overlay: { text: "© Me", color: "white", shadow: true, gravity: "south" } } });
+```
+
 Also: `folders()`, `moveFolder()`, `tags()`, `duplicates()`, `trash()`, `emptyTrash()`, `purgeCache()`,
 `cacheStats()`, `presets()` / `savePreset()`, `transforms()` / `saveTransform()`, `me()`, `createApp()`,
 `apps()`, `rotateApp()`, `revokeApp()`, `audit()`, `health()`, and `request(method, path, { query, json })`

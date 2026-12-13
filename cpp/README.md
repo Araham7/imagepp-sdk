@@ -35,6 +35,10 @@ ip.signedUrl(img.id, {.transformation = "w_800", .expiresIn = 600});
 auto fields = ip.signUpload({.id = "user-42", .folder = "avatars"});   // for a browser upload to ip.uploadEndpoint()
 ```
 
+Layers / watermarks (imagepp 0.9+) are plain transformation text with `/`-separated components:
+`ip.url(id, "w_800/l_brand-logo,g_south_east,o_60,w_0.2")`; text in `l_text:` is percent-encoded
+(`l_text:arial_30:Hi%20there`) and URLs are encoded for the wire (`imagepp::encodePath`).
+
 Calls: `upload`, `uploadUrl`, `replace`, `get`, `list`, `update`, `remove`, `restore`, `rename`,
 `setAccess`, `versions`, `bulk`, `folders`, `tags`, `purgeCache`, `me`, `health`, `request(method, path, json)`.
 Errors: `imagepp::Error` (`status()`, `body()`). Signatures are tested against the server's own vectors. MIT.

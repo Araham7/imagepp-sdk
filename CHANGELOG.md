@@ -8,6 +8,26 @@ starts at 0.1.0 and works with imagepp server 0.8.0+.
 ### Planned
 - Stage 7b: upload widget (drag & drop, crop before upload, progress) in `@imagepp/react`.
 
+## [0.2.0] - 2026-12-13
+
+Works with imagepp 0.9.0+ (overlays need it; everything else still works with 0.8).
+
+### Added
+- `@imagepp/js`: `overlay` option (one layer or a list): image or text layers with gravity, x/y
+  (pixels or fractions), width / relativeWidth, opacity, angle, tiled, blend, text font / size /
+  bold / italic / color / shadow / outline; `layer()` for one layer component; `noWatermark`
+  (`fl_no_watermark`); `encodePath()`.
+- `@imagepp/node`: `watermarks()`, `getWatermark()`, `saveWatermark(name, layer, rules)`,
+  `deleteWatermark()`.
+- C++ client: `imagepp::encodePath()`; transformations may have several components.
+
+### Changed
+- URLs (and signed URLs) carry the path percent-encoded for the wire; signatures still cover the
+  path as the server reads it. Ordinary transformations look exactly as before.
+- Transformations may contain `/` (several components); `dprSrcSet` adds `dpr_` to the base
+  component, never to a layer.
+- All packages 0.2.0 (`@imagepp/node`, `react`, `cli` need `@imagepp/js` / `node` ^0.2.0).
+
 ## [0.1.0] - 2026-12-09
 
 ### Added

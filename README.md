@@ -62,6 +62,8 @@ const imagepp = new Imagepp();                                   // reads IMAGEP
 const img = await imagepp.upload("./me.jpg", { folder: "users/42", tags: ["avatar"] });
 imagepp.url(img.id, { transformation: { width: 96, height: 96, crop: "thumb", gravity: "face", radius: "max", format: "auto" } });
 imagepp.signedUrl(img.id, { transformation: "w_800", expiresIn: 600 });   // private images
+imagepp.url(img.id, { transformation: { width: 800, overlay: { image: "brand-logo", gravity: "south_east", opacity: 60 } } });  // watermark
+await imagepp.saveWatermark("shop", { text: "© My Shop", color: "white", shadow: true, gravity: "south_east" }, { folders: ["products"] });
 const forBrowser = imagepp.signUpload({ folder: "users/42" });             // send to the browser
 ```
 

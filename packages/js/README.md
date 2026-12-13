@@ -28,4 +28,23 @@ Options: `width` (number, `"auto"`, `{ auto: 400 }`), `height`, `crop` (`scale f
 `background`, `color`, `effect` (`"grayscale"` or `{ blur }`), `dpr` (1–4 or `"auto"`), `format`
 (`jpg png webp avif auto`), `quality`, `defaultImage`, `named`, `raw`. Bad values throw `RangeError`.
 
+### Overlays and watermarks (imagepp 0.9+)
+
+```js
+img.url(id, { transformation: { width: 800, overlay: { image: "brand-logo", gravity: "south_east", opacity: 60, relativeWidth: 0.2, x: 0.03, y: 0.03 } } });
+// → …/img/w_800/l_brand-logo,g_south_east,x_0.03,y_0.03,w_0.2,o_60/<id>
+img.url(id, { transformation: { overlay: { text: "© Araham, 2026", font: "arial", size: 36, bold: true, color: "white", shadow: true, gravity: "south" } } });
+img.url(id, { transformation: { overlay: { image: "brand-logo", tiled: true, angle: -30, opacity: 40, relativeWidth: 0.15 } } });
+img.url(id, { transformation: { overlay: [{ image: "logo", gravity: "north_west" }, { text: "SALE", color: "red", gravity: "south_east" }] } });
+```
+
+Overlay options: `image` (an image id) or `text`, `font` (`arial helvetica verdana sans times georgia
+serif courier mono monospace`), `size` (4–500), `bold`, `italic`, `gravity` (`center` and the 8
+compass points), `x` / `y` (whole pixels, or a fraction like `0.03`), `width` (pixels) or
+`relativeWidth` (0–1 of the picture), `opacity` (0–100), `angle`, `tiled`, `blend` (`multiply`,
+`screen`), and for text `color`, `shadow`, `outline: { width, color }`. Any text works: it is
+encoded for you, and URLs are percent-encoded for the wire (`encodePath`). `layer(options)` gives one
+layer component (for `saveWatermark`). `noWatermark: true` adds `fl_no_watermark` (works only in a URL
+signed by an admin app).
+
 Editor hints come from JSDoc comments. MIT.

@@ -165,6 +165,9 @@ class Client {
 // ---- signatures (exposed for tests; same as the server's src/security/signing.cc)
 std::string urlMac(const std::string &secret, const std::string &rest, std::int64_t expires = 0);
 std::string urlToken(const std::string &appId, const std::string &secret, const std::string &rest, std::int64_t expires = 0);
+// a delivery path for the wire: '%', spaces, '+' and non-ASCII percent-encoded (layer text, imagepp 0.9);
+// the server decodes it once back to what was signed
+std::string encodePath(const std::string &path);
 std::string canonicalParams(const std::map<std::string, std::string> &fields);
 std::string uploadSignature(const std::string &secret, const std::map<std::string, std::string> &fields);
 // "imagepp://appId:secret@host?secure=true" -> Config

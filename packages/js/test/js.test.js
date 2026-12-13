@@ -9,6 +9,8 @@ import {
   dprSrcSet,
   createImagepp,
   isImageId,
+  layer,
+  encodePath,
 } from "../src/index.js";
 
 const B = "https://img.example.com";
@@ -54,7 +56,7 @@ test("urls", () => {
   assert.throws(() => imageUrl("img.example.com", "abc"), TypeError);
   assert.throws(() => imageUrl(B, "../etc"), RangeError);
   assert.throws(() => imageUrl(B, "abc", { version: 0 }), RangeError);
-  assert.throws(() => imageUrl(B, "abc", { transformation: "w_1/x" }), RangeError);
+  assert.throws(() => imageUrl(B, "abc", { transformation: "w_1//x" }), RangeError); // components may not be empty
 });
 
 test("initials", () => {
@@ -85,4 +87,68 @@ test("createImagepp binds the base url", () => {
   const img = createImagepp({ baseUrl: B });
   assert.equal(img.url("abc", { transformation: "t_avatar" }), "https://img.example.com/img/t_avatar/abc");
   assert.equal(img.initials("Ada"), "https://img.example.com/img/initials:Ada");
+});
+
+test("overlays: image and text layers (imagepp 0.9)", () => {
+  assert.equal(
+    transformation({
+      width: 800,
+      overlay: { image: "brand-logo", gravity: "south_east", opacity: 60, relativeWidth: 0.2, x: 0.03, y: 0.03 },
+    }),
+    "w_800/l_brand-logo,g_south_east,x_0.03,y_0.03,w_0.2,o_60",
+  );
+  assert.equal(
+    layer({
+      text: "© Araham, 2026/27 + 100%",
+      font: "Arial",
+      size: 36,
+      bold: true,
+      color: "white",
+      shadow: true,
+      gravity: "south",
+    }),
+    "l_text:arial_36_bold:%C2%A9%20Araham%2C%202026%2F27%20%2B%20100%25,co_white,e_shadow,g_south",
+  );
+  assert.equal(
+    layer({ image: "logo", tiled: true, angle: -30, opacity: 40, relativeWidth: 0.15 }),
+    "l_logo,w_0.15,o_40,a_-30,fl_tiled",
+  );
+  assert.equal(layer({ image: "logo", width: 120, x: -10, y: 20, blend: "multiply" }), "l_logo,x_-10,y_20,w_120,e_multiply");
+  assert.equal(
+    layer({ text: "x", outline: { width: 2, color: "000" }, italic: true, font: "times" }),
+    "l_text:times_32_italic:x,bo_2_000",
+  );
+  assert.equal(layer({ image: "logo", relativeWidth: 1 }), "l_logo,w_1.0");
+  assert.equal(
+    transformation({ overlay: [{ image: "a" }, { text: "SALE", color: "red", gravity: "north_east" }] }),
+    "l_a/l_text:arial_32:SALE,co_red,g_north_east",
+  );
+  assert.equal(transformation({ width: 200, noWatermark: true }), "fl_no_watermark,w_200");
+  assert.throws(() => layer({}), RangeError);
+  assert.throws(() => layer({ image: "a", text: "b" }), RangeError);
+  assert.throws(() => layer({ image: "a", color: "red" }), RangeError);
+  assert.throws(() => layer({ text: "x", font: "comic" }), RangeError);
+  assert.throws(() => layer({ text: "x", size: 501 }), RangeError);
+  assert.throws(() => layer({ text: "a\nb" }), RangeError);
+  assert.throws(() => layer({ text: "x".repeat(201) }), RangeError);
+  assert.throws(() => layer({ image: "a", opacity: 101 }), RangeError);
+  assert.throws(() => layer({ image: "a", relativeWidth: 1.5 }), RangeError);
+  assert.throws(() => layer({ image: "a", x: 1.5 }), RangeError);
+  assert.throws(() => layer({ image: "a", gravity: "face" }), RangeError);
+  assert.throws(() => transformation({ overlay: [1, 2, 3, 4, 5, 6].map(() => ({ image: "a" })) }), RangeError);
+});
+
+test("URLs carry layers percent-encoded for the wire", () => {
+  const t = { overlay: { text: "Hi there, 100%", gravity: "south" } };
+  assert.equal(deliveryPath("abc", { transformation: t }), "l_text:arial_32:Hi%20there%2C%20100%25,g_south/abc");
+  assert.equal(imageUrl(B, "abc", { transformation: t }), `${B}/img/l_text:arial_32:Hi%2520there%252C%2520100%2525,g_south/abc`);
+  assert.equal(encodePath("w_200,c_fill/abc"), "w_200,c_fill/abc", "ordinary paths are unchanged");
+  assert.equal(encodePath("a b+c/ä"), "a%20b%2Bc/%C3%A4");
+  assert.equal(imageUrl(B, "abc", { transformation: "w_400/l_logo,g_south_east" }), `${B}/img/w_400/l_logo,g_south_east/abc`);
+  assert.throws(() => imageUrl(B, "abc", { transformation: "w_400//l_logo" }), RangeError);
+  // srcset / dpr: options go into the base component, never into a layer
+  const set = dprSrcSet(B, "abc", "l_logo,g_south_east", [1, 2]);
+  assert.ok(set.includes("/img/dpr_2.0/l_logo,g_south_east/abc 2x"), set);
+  const set2 = dprSrcSet(B, "abc", "w_96/l_logo", [2]);
+  assert.ok(set2.includes("/img/w_96,dpr_2.0/l_logo/abc 2x"), set2);
 });

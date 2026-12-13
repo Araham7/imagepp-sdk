@@ -1,6 +1,6 @@
 {
   "name": "imagepp-client",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "imagepp API client for Express++ / Drogon (C++20, axiospp): upload, search, signed URLs",
   "dependencies": {
     "axiospp": "^0.2.2"

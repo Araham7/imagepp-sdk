@@ -142,3 +142,46 @@ test("permissions and admin calls", { skip }, async () => {
   const bad = new Imagepp({ baseUrl: base, appId: "ak_nope", secret: "x" });
   await assert.rejects(bad.list(), (e) => e.status === 401 && /Invalid/.test(e.message));
 });
+
+test("overlays and automatic watermarks (imagepp 0.9)", { skip }, async () => {
+  const scene = readFileSync(join(FIX, "scene.jpg"));
+  const shoe = await app.upload(scene, { filename: "shoe.jpg", folder: "products/shoes", onDuplicate: "allow" });
+  await app.upload(readFileSync(join(FIX, "logo.png")), { filename: "logo.png", id: "sdk-logo", onDuplicate: "allow" });
+  const bytes = async (url) => {
+    const r = await fetch(url);
+    assert.equal(r.status, 200, `${url} -> ${r.status} ${r.status === 200 ? "" : await r.text()}`);
+    return Buffer.from(await r.arrayBuffer());
+  };
+  // URL layers built by the SDK are accepted by the server
+  const logoUrl = app.url(shoe.id, {
+    transformation: { width: 200, overlay: { image: "sdk-logo", gravity: "south_east", opacity: 80 } },
+  });
+  assert.notDeepEqual(await bytes(logoUrl), await bytes(app.url(shoe.id, { transformation: { width: 200 } })));
+  const textUrl = app.url(shoe.id, {
+    transformation: { overlay: { text: "© Araham, 50% + more/less", size: 24, color: "white", shadow: true, gravity: "south" } },
+  });
+  await bytes(textUrl);
+  // a signed URL with awkward text (spaces, comma, slash, plus, percent) verifies on the server
+  await bytes(app.signedUrl(shoe.id, { transformation: { overlay: { text: "a b,c/d+e%f", tiled: true, angle: -30 } } }));
+  // automatic watermark: the plain URL stops being the upload
+  assert.deepEqual(await bytes(app.url(shoe.id)), scene);
+  const saved = await root.saveWatermark(
+    "sdk-shop",
+    { image: "sdk-logo", gravity: "south_east", relativeWidth: 0.2 },
+    { folders: ["products"] },
+  );
+  assert.equal(saved.layer, "l_sdk-logo,g_south_east,w_0.2");
+  assert.ok((await root.watermarks()).some((w) => w.name === "sdk-shop"));
+  assert.equal((await root.getWatermark("sdk-shop")).folders[0], "products");
+  assert.notDeepEqual(await bytes(app.url(shoe.id)), scene);
+  // the clean picture: only in a URL signed by an admin app
+  assert.equal((await fetch(app.url(shoe.id, { transformation: { noWatermark: true } }))).status, 403);
+  assert.equal((await fetch(app.signedUrl(shoe.id, { transformation: { noWatermark: true } }))).status, 403);
+  const made = await root.createApp("sdk-admin", ["admin"]);
+  const admin = new Imagepp({ url: made.connectionString.replace("localhost", "127.0.0.1") });
+  await bytes(admin.signedUrl(shoe.id, { transformation: { noWatermark: true } }));
+  await assert.rejects(app.saveWatermark("nope", "l_sdk-logo", { all: true }), (e) => e.status === 403);
+  await assert.rejects(root.saveWatermark("bad", "l_sdk-logo", {}), (e) => e.status === 400);
+  await root.deleteWatermark("sdk-shop");
+  assert.deepEqual(await bytes(app.url(shoe.id)), scene);
+});

@@ -58,6 +58,10 @@ int main() {
     imagepp::Client ip(imagepp::Config{.url = "imagepp://" + appId + ":" + secret + "@img.example.com?secure=true"});
     check(ip.url("abc", "w_96") == "https://img.example.com/img/w_96/abc", "url");
     check(ip.url("abc", "", 3) == "https://img.example.com/img/v3/abc", "versioned url");
+    check(ip.url("abc", "w_400/l_text:arial_20:Hi%20there,g_south") ==
+              "https://img.example.com/img/w_400/l_text:arial_20:Hi%2520there,g_south/abc",
+          "layers: components kept, '%' encoded for the wire");
+    check(imagepp::encodePath("a b+c/\xC3\xA4") == "a%20b%2Bc/%C3%A4", "encodePath");
     check(ip.initialsUrl("Ada Lovelace", "w_64") == "https://img.example.com/img/w_64/initials:Ada%20Lovelace", "initials url");
     check(ip.signedUrl("abc123", {.transformation = "w_200,h_200,c_fill"}) ==
               "https://img.example.com/img/" + v["urls"][0]["token"].asString() + "/w_200,h_200,c_fill/abc123",

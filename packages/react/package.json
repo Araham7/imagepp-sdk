@@ -1,6 +1,6 @@
 {
   "name": "@imagepp/react",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "imagepp images in React: <Image> with srcset, AVIF/WebP, lazy loading and blurred placeholders; <Avatar> with face crop and initials fallback.",
   "license": "MIT",
   "type": "module",
@@ -15,7 +15,7 @@
   ],
   "sideEffects": false,
   "dependencies": {
-    "@imagepp/js": "^0.1.0"
+    "@imagepp/js": "^0.2.0"
   },
   "peerDependencies": {
     "react": ">=18"

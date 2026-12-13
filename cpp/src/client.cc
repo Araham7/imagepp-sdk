@@ -81,7 +81,8 @@ std::string join(const std::vector<std::string> &v, const char *sep) {
 
 std::string path(const std::string &id, const std::string &tx, int version) {
     if (!isImageId(id)) throw std::invalid_argument("imagepp: \"" + id + "\" is not an image id");
-    if (tx.find('/') != std::string::npos) throw std::invalid_argument("imagepp: transformation can't contain '/'");
+    if (!tx.empty() && (tx.front() == '/' || tx.back() == '/' || tx.find("//") != std::string::npos))
+        throw std::invalid_argument("imagepp: empty component in the transformation (stray '/')");
     std::string p;
     if (version > 0) p += "v" + std::to_string(version) + "/";
     if (!tx.empty()) p += tx + "/";
@@ -330,20 +331,36 @@ Pending<Json> Client::request(const std::string &method, const std::string &p, c
 
 // ------------------------------------------------------------------ local
 
+std::string encodePath(const std::string &p) {
+    static const char *digits = "0123456789ABCDEF";
+    static const std::string safe = "-_.~,:!$&'()*=@/";
+    std::string out;
+    for (unsigned char c : p) {
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || safe.find(static_cast<char>(c)) != std::string::npos)
+            out += static_cast<char>(c);
+        else {
+            out += '%';
+            out += digits[c >> 4];
+            out += digits[c & 15];
+        }
+    }
+    return out;
+}
+
 std::string Client::url(const std::string &id, const std::string &tx, int version) const {
-    return base_ + "/img/" + path(id, tx, version);
+    return base_ + "/img/" + encodePath(path(id, tx, version));
 }
 
 std::string Client::initialsUrl(const std::string &name, const std::string &tx) const {
     if (name.empty() || name.size() > 100) throw std::invalid_argument("imagepp: name of 1-100 characters");
-    return base_ + "/img/" + (tx.empty() ? "" : tx + "/") + "initials:" + axios::encodeURIComponent(name);
+    return base_ + "/img/" + (tx.empty() ? "" : encodePath(tx) + "/") + "initials:" + axios::encodeURIComponent(name);
 }
 
 std::string Client::signedUrl(const std::string &id, const UrlOptions &o) const {
     if (appId_.empty() || secret_.empty()) throw Error("Signing needs an app key (appId + secret)", 0);
     std::string rest = path(id, o.transformation, o.version);
     std::int64_t expires = o.expiresIn > 0 ? nowSeconds() + o.expiresIn : 0;
-    return base_ + "/img/" + urlToken(appId_, secret_, rest, expires) + "/" + rest;
+    return base_ + "/img/" + urlToken(appId_, secret_, rest, expires) + "/" + encodePath(rest);
 }
 
 std::map<std::string, std::string> Client::signUpload(const UploadOptions &o) const {
