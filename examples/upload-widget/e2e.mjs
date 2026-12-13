@@ -431,7 +431,14 @@ const isRed = (p) => p[0] > 200 && p[1] < 60 && p[2] < 60;
   ok(dragged[0] < after[0], "mobile: one finger moves the crop", dragged.join(","));
   await page.screenshot({ path: `${SHOTS}/12-mobile-cropper.png` });
   await page.getByRole("button", { name: "Use photo" }).tap();
-  await waitFor(async () => (await gallery.locator('li[data-status="done"]').count()) === 1, 20000, "mobile upload");
+  try {
+    await waitFor(async () => (await gallery.locator('li[data-status="done"]').count()) === 1, 20000, "mobile upload");
+  } catch (e) {
+    const items = await gallery.locator("li[data-status]").evaluateAll((els) => els.map((el) => `${el.dataset.status}: ${el.innerText.replace(/\s+/g, " ")}`));
+    console.log("mobile state:", JSON.stringify({ dialogs: await page.locator(".ipp-modal").count(), items }));
+    await page.screenshot({ path: `${SHOTS}/mobile-timeout.png` });
+    throw e;
+  }
   const up = (await page.evaluate(() => window.__uploads))[0];
   const sm = await serverImage(up.id);
   ok(Math.abs(sm.width / sm.height - 4 / 3) < 0.02, "mobile: 4:3 crop arrived", `${sm.width}×${sm.height}`);
