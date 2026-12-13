@@ -2,7 +2,7 @@
 # Needs the repository secret NPM_TOKEN (npm granular access token, read and write, @imagepp scope).
 # Already-published versions are skipped, so running it again is safe.
 # An older version: set "ref" to its commit (e.g. 7d78e81 for 0.3.0) and "npm_tag" to something other than
-# latest (e.g. v0.3), so `npm install` keeps giving the newest version.
+# latest (e.g. previous; npm refuses tags that look like versions, such as v0.3), so `npm install` keeps giving the newest version.
 name: Publish to npm
 
 on:
@@ -17,7 +17,7 @@ on:
         type: string
         default: ""
       npm_tag:
-        description: "npm dist-tag (latest for the newest version, e.g. v0.3 for an older one)"
+        description: "npm dist-tag (latest for the newest version, e.g. previous for an older one; not v0.3)"
         type: string
         default: latest
 
