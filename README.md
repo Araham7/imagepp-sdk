@@ -63,6 +63,8 @@ const img = await imagepp.upload("./me.jpg", { folder: "users/42", tags: ["avata
 imagepp.url(img.id, { transformation: { width: 96, height: 96, crop: "thumb", gravity: "face", radius: "max", format: "auto" } });
 imagepp.signedUrl(img.id, { transformation: "w_800", expiresIn: 600 });   // private images
 imagepp.url(img.id, { transformation: { width: 800, overlay: { image: "brand-logo", gravity: "south_east", opacity: 60 } } });  // watermark
+imagepp.url(gif.id, { transformation: { width: 240, format: "auto" } });  // animated GIF stays animated (WebP / GIF)
+imagepp.url(pdf.id, { transformation: { page: 2, density: 150, format: "jpg" } });  // a PDF page (ALLOW_PDF=true)
 await imagepp.saveWatermark("shop", { text: "© My Shop", color: "white", shadow: true, gravity: "south_east" }, { folders: ["products"] });
 const forBrowser = imagepp.signUpload({ folder: "users/42" });             // send to the browser
 ```

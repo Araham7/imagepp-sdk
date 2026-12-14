@@ -30,6 +30,7 @@ before(async () => {
       DB_PATH: join(dir, "db"),
       TMP_DIR: join(dir, "t"),
       REMOTE_UPLOAD_ALLOW_PRIVATE: "true",
+      ALLOW_PDF: "true",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -220,4 +221,42 @@ test("effects, rotation, new crops, blurred pad and logo colour (imagepp 0.10)",
   // the server agrees with the SDK on what is wrong
   const bad = await fetch(app.url(face.id, { transformation: { raw: "e_sepia,e_sepia" } }));
   assert.equal(bad.status, 400);
+});
+
+test("animated GIF / WebP and PDF pages (imagepp 0.11)", { skip }, async () => {
+  const anim = await app.upload(readFileSync(join(FIX, "anim.gif")), { filename: "anim.gif", onDuplicate: "allow" });
+  assert.equal(anim.format, "gif");
+  assert.equal(anim.pages, 4);
+  assert.equal(anim.animated, true);
+  assert.equal(anim.duration, 1000);
+  assert.equal(anim.loop, 0);
+  const fetchT = async (id, t, accept) => {
+    const r = await fetch(app.url(id, { transformation: t }), accept ? { headers: { Accept: accept } } : {});
+    return { status: r.status, type: r.headers.get("content-type"), body: Buffer.from(await r.arrayBuffer()) };
+  };
+  // GIF frame count: graphic control extensions (one per frame)
+  const frames = (b) => b.toString("latin1").split("\x21\xf9\x04").length - 1;
+  const gif = await fetchT(anim.id, { width: 24, format: "gif", animated: true });
+  assert.equal(gif.status, 200);
+  assert.equal(gif.type, "image/gif");
+  assert.equal(frames(gif.body), 4);
+  const webp = await fetchT(anim.id, { width: 24, format: "auto" }, "image/webp,*/*");
+  assert.equal(webp.type, "image/webp");
+  assert.ok(webp.body.includes(Buffer.from("ANMF")), "animated webp frames");
+  const one = await fetchT(anim.id, { page: 3, format: "png" });
+  assert.equal(one.status, 200);
+  assert.equal(one.type, "image/png");
+  assert.equal((await fetchT(anim.id, { page: 9 })).status, 400);
+
+  const pdf = await app.upload(readFileSync(join(FIX, "pages.pdf")), { filename: "pages.pdf", onDuplicate: "allow" });
+  assert.equal(pdf.format, "pdf");
+  assert.equal(pdf.pages, 2);
+  assert.deepEqual([pdf.width, pdf.height], [300, 200]);
+  const raw = await fetch(app.url(pdf.id));
+  assert.equal(raw.headers.get("content-type"), "application/pdf");
+  assert.equal(raw.headers.get("x-content-type-options"), "nosniff");
+  const p2 = await fetchT(pdf.id, { page: 2, density: 72, format: "png" });
+  assert.equal(p2.status, 200);
+  assert.deepEqual([p2.body.readUInt32BE(16), p2.body.readUInt32BE(20)], [200, 300]);
+  assert.equal((await fetchT(pdf.id, { page: 3 })).status, 400);
 });

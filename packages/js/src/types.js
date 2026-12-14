@@ -5,11 +5,15 @@
  * @property {string} url latest version: /img/<id> (short browser cache)
  * @property {string} versionUrl this exact version: /img/v<n>/<id> (cached for a year)
  * @property {number} version
- * @property {"jpeg" | "png" | "webp" | string} format
+ * @property {"jpeg" | "png" | "webp" | "gif" | "pdf" | string} format
  * @property {string} mime
  * @property {number} width
- * @property {number} height
+ * @property {number} height for a PDF: the first page's size in points (72 per inch)
  * @property {number} bytes
+ * @property {number} [pages] frames of an animation / pages of a PDF (only when more than 1)
+ * @property {boolean} [animated] an animated GIF / WebP
+ * @property {number} [duration] animations: one loop in milliseconds
+ * @property {number} [loop] animations: times to play, 0 = forever
  * @property {string} originalName
  * @property {number} createdAt
  * @property {number} updatedAt

@@ -5,6 +5,21 @@ starts at 0.1.0 and works with imagepp server 0.8.0+.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
+### Added
+- `@imagepp/js` `transformation()` speaks imagepp 0.11 (Stage 10b: animated images and PDF):
+  - `page` → `pg_<n>`: one frame of an animated GIF / WebP or one page of a PDF (1-based, 1..10000)
+  - `density` → `dn_<dpi>`: PDF page density 36..600
+  - `animated: true` → `fl_animated` (joined with `noWatermark` as `fl_animated.no_watermark`);
+    refused together with `page` or a still format
+  - `format: "gif"`
+- `ImageRecord` docs: `format` `"gif"` / `"pdf"`, `pages`, `animated`, `duration`, `loop`.
+- Server tests (node) for animated GIF / WebP and PDF pages against imagepp 0.11 with `ALLOW_PDF=true`.
+
+### Changed
+- All packages 0.6.0 (siblings need ^0.6.0). `page` / `density` / `animated` need imagepp 0.11+.
+
 ## [0.5.0] - 2026-12-15
 
 ### Added

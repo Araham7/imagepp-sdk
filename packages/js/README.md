@@ -27,8 +27,24 @@ Options: `width` (number, `"auto"`, `{ auto: 400 }`), `height`, `crop` (`scale f
 and with imagepp 0.10 `limit mfit lfill`), `gravity` (`face faces auto center north … south_west`),
 `radius` (number or `"max"`), `border`, `background` (a colour, or `"blurred"` / `{ blurred: 1..2000 }`
 with `crop: "pad"`), `angle` (-360..360), `color`, `effects` (see below; `effect` = one of them),
-`dpr` (1–4 or `"auto"`), `format` (`jpg png webp avif auto`), `quality`, `defaultImage`, `named`, `raw`.
+`dpr` (1–4 or `"auto"`), `format` (`jpg png webp avif gif auto`), `quality`, `defaultImage`, `named`, `raw`,
+and with imagepp 0.11 `page`, `density`, `animated` (see below).
 Bad values throw `RangeError`.
+
+### Animated images and PDF pages (imagepp 0.11+)
+
+```js
+img.url(gifId, { transformation: { width: 240, format: "auto" } });       // animated WebP, or GIF
+img.url(gifId, { transformation: { width: 240, format: "gif", animated: true } });
+// → …/img/fl_animated,w_240,f_gif/<id>   (fl_animated: never fall back to a still)
+img.url(gifId, { transformation: { page: 3, width: 240, format: "jpg" } }); // frame 3 as a JPEG
+img.url(pdfId, { transformation: { page: 2, density: 300, format: "png" } });
+// → …/img/dn_300,pg_2,f_png/<id>   (page 2 of a PDF at 300 dpi; the server needs ALLOW_PDF=true)
+```
+
+`page` is 1-based (1..10000), `density` 36..600 (PDFs only). `animated` can't go with `page` or a still
+format (`jpg png avif`). Upload results tell you `pages`, and for animations `animated`, `duration` (ms)
+and `loop`.
 
 ### Effects (imagepp 0.10+)
 

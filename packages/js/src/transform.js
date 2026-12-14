@@ -7,7 +7,7 @@
  * @typedef {| "center" | "auto" | "face" | "faces" | "north" | "north_east" | "east" | "south_east" | "south" | "south_west" | "west" | "north_west"} Gravity
  */
 /**
- * @typedef {"jpg" | "png" | "webp" | "avif" | "auto"} Format
+ * @typedef {"jpg" | "png" | "webp" | "avif" | "gif" | "auto"} Format
  */
 
 /**
@@ -31,6 +31,9 @@
  * @property {string} [named] a named transformation (t_<name>); other options override it
  * @property {boolean} [noWatermark] fl_no_watermark: skip the automatic watermark (only works in a URL
  *   signed by an app with the admin permission)
+ * @property {number} [page] pg_: one frame of an animated GIF / WebP or one page of a PDF, 1-based (1..10000)
+ * @property {number} [density] dn_: PDF render density in dpi, 36..600 (server default 150)
+ * @property {boolean} [animated] fl_animated: insist on an animated result (not with page, or a still format)
  * @property {Overlay | Overlay[]} [overlay] layers drawn on the picture (watermarks, logos, text), in order
  * @property {string} [raw] extra raw parameters appended as-is, e.g. "q_70"
  */
@@ -151,7 +154,13 @@ export function effect(e) {
  */
 export function transformation(o = {}) {
   const parts = [];
-  if (o.noWatermark) parts.push("fl_no_watermark");
+  if (o.animated) {
+    if (o.page !== undefined) throw new RangeError("animated: not together with page (one frame is a still)");
+    if (o.format && !["gif", "webp", "auto"].includes(o.format))
+      throw new RangeError(`animated: format must be gif, webp or auto (not ${o.format})`);
+  }
+  const flags = [...(o.animated ? ["animated"] : []), ...(o.noWatermark ? ["no_watermark"] : [])];
+  if (flags.length) parts.push(`fl_${flags.join(".")}`);
   if (o.named !== undefined) {
     if (!/^[a-z0-9_-]{1,64}$/.test(o.named)) throw new RangeError("named: lower-case letters, digits, - and _");
     parts.push(`t_${o.named}`);
@@ -192,6 +201,8 @@ export function transformation(o = {}) {
       parts.push(`dpr_${Number.isInteger(t) ? t.toFixed(1) : String(t)}`);
     }
   }
+  if (o.density !== undefined) parts.push(`dn_${int("density", o.density, 36, 600)}`);
+  if (o.page !== undefined) parts.push(`pg_${int("page", o.page, 1, 10000)}`);
   if (o.format) parts.push(`f_${o.format}`);
   if (o.quality !== undefined) parts.push(o.quality === "auto" ? "q_auto" : `q_${int("quality", o.quality, 1, 100)}`);
   if (o.defaultImage) {

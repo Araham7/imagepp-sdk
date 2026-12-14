@@ -194,3 +194,26 @@ test("effects, angle, new crops, blurred pad, logo colour (imagepp 0.10)", () =>
   ])
     assert.throws(() => transformation(bad), RangeError, JSON.stringify(bad));
 });
+
+test("pages, PDF density, animations (imagepp 0.11)", () => {
+  assert.equal(transformation({ page: 2, density: 300, format: "png" }), "dn_300,pg_2,f_png");
+  assert.equal(transformation({ width: 240, format: "gif" }), "w_240,f_gif");
+  assert.equal(transformation({ animated: true, width: 240, format: "auto" }), "fl_animated,w_240,f_auto");
+  assert.equal(transformation({ animated: true, noWatermark: true }), "fl_animated.no_watermark");
+  assert.equal(transformation({ page: 3, width: 100, format: "jpg" }), "w_100,pg_3,f_jpg");
+  for (const bad of [
+    { page: 0 },
+    { page: 10001 },
+    { page: 1.5 },
+    { density: 35 },
+    { density: 601 },
+    { animated: true, page: 2 },
+    { animated: true, format: "jpg" },
+    { animated: true, format: "avif" },
+  ])
+    assert.throws(() => transformation(bad), RangeError, JSON.stringify(bad));
+  assert.equal(
+    imageUrl("http://x", "AbCdEfGh12345678", { transformation: { page: 2, width: 300, format: "jpg" } }),
+    "http://x/img/w_300,pg_2,f_jpg/AbCdEfGh12345678",
+  );
+});
