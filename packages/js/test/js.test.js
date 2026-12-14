@@ -11,6 +11,7 @@ import {
   isImageId,
   layer,
   encodePath,
+  effect,
 } from "../src/index.js";
 
 const B = "https://img.example.com";
@@ -126,7 +127,8 @@ test("overlays: image and text layers (imagepp 0.9)", () => {
   assert.equal(transformation({ width: 200, noWatermark: true }), "fl_no_watermark,w_200");
   assert.throws(() => layer({}), RangeError);
   assert.throws(() => layer({ image: "a", text: "b" }), RangeError);
-  assert.throws(() => layer({ image: "a", color: "red" }), RangeError);
+  assert.equal(layer({ image: "a", color: "red" }), "l_a,co_red");
+  assert.throws(() => layer({ image: "a", shadow: true }), RangeError);
   assert.throws(() => layer({ text: "x", font: "comic" }), RangeError);
   assert.throws(() => layer({ text: "x", size: 501 }), RangeError);
   assert.throws(() => layer({ text: "a\nb" }), RangeError);
@@ -151,4 +153,44 @@ test("URLs carry layers percent-encoded for the wire", () => {
   assert.ok(set.includes("/img/dpr_2.0/l_logo,g_south_east/abc 2x"), set);
   const set2 = dprSrcSet(B, "abc", "w_96/l_logo", [2]);
   assert.ok(set2.includes("/img/w_96,dpr_2.0/l_logo/abc 2x"), set2);
+});
+
+test("effects, angle, new crops, blurred pad, logo colour (imagepp 0.10)", () => {
+  assert.equal(
+    transformation({ effects: ["sepia", { vignette: 60 }, { brightness: -10 }] }),
+    "e_sepia,e_vignette:60,e_brightness:-10",
+  );
+  assert.equal(
+    transformation({ effects: ["autoContrast", "pixelateFaces", { blurFaces: 800 }] }),
+    "e_auto_contrast,e_pixelate_faces,e_blur_faces:800",
+  );
+  assert.equal(transformation({ effects: [{ tint: { amount: 40, color: "ff8800" } }] }), "e_tint:40:ff8800");
+  assert.equal(transformation({ effect: "grayscale" }), "e_grayscale");
+  assert.equal(transformation({ effect: { blur: 300 } }), "e_blur:300");
+  assert.equal(transformation({ angle: -90 }), "a_-90");
+  assert.equal(transformation({ width: 500, crop: "limit" }), "w_500,c_limit");
+  assert.equal(transformation({ width: 400, height: 400, crop: "lfill", gravity: "face" }).includes("c_lfill"), true);
+  assert.equal(transformation({ width: 800, height: 800, crop: "pad", background: "blurred" }), "w_800,h_800,c_pad,b_blurred");
+  assert.equal(
+    transformation({ width: 800, height: 800, crop: "pad", background: { blurred: 200 } }),
+    "w_800,h_800,c_pad,b_blurred:200",
+  );
+  assert.equal(
+    transformation({ overlay: { image: "brand-logo", color: "white" } })
+      .split("/")
+      .pop(),
+    "l_brand-logo,co_white",
+  );
+  for (const bad of [
+    { effects: ["sepia", "sepia"] },
+    { effects: ["sepia", "negate", "grayscale", "autoContrast", "trim", "median"] },
+    { effects: [{ brightness: 200 }] },
+    { effects: ["hue"] },
+    { effects: [{ median: 4 }] },
+    { effects: ["sepiaa"] },
+    { effects: [{ sepia: 3 }] },
+    { angle: 400 },
+    { overlay: { image: "logo", shadow: true } },
+  ])
+    assert.throws(() => transformation(bad), RangeError, JSON.stringify(bad));
 });

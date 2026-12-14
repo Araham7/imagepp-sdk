@@ -23,10 +23,30 @@ img.dprSrcSet("q3ZtV0b-8kLx_2Pa", { width: 96, height: 96, crop: "fill" });  // 
 transformation({ width: 200, border: { width: 4, color: "ff8800" }, effect: { blur: 300 } });  // "w_200,bo_4_ff8800,e_blur:300"
 ```
 
-Options: `width` (number, `"auto"`, `{ auto: 400 }`), `height`, `crop` (`scale fill fit thumb pad crop`),
-`gravity` (`face faces auto center north … south_west`), `radius` (number or `"max"`), `border`,
-`background`, `color`, `effect` (`"grayscale"` or `{ blur }`), `dpr` (1–4 or `"auto"`), `format`
-(`jpg png webp avif auto`), `quality`, `defaultImage`, `named`, `raw`. Bad values throw `RangeError`.
+Options: `width` (number, `"auto"`, `{ auto: 400 }`), `height`, `crop` (`scale fill fit thumb pad crop`,
+and with imagepp 0.10 `limit mfit lfill`), `gravity` (`face faces auto center north … south_west`),
+`radius` (number or `"max"`), `border`, `background` (a colour, or `"blurred"` / `{ blurred: 1..2000 }`
+with `crop: "pad"`), `angle` (-360..360), `color`, `effects` (see below; `effect` = one of them),
+`dpr` (1–4 or `"auto"`), `format` (`jpg png webp avif auto`), `quality`, `defaultImage`, `named`, `raw`.
+Bad values throw `RangeError`.
+
+### Effects (imagepp 0.10+)
+
+```js
+img.url(id, { transformation: { width: 800, effects: ["sepia", { vignette: 60 }, { brightness: -10 }] } });
+// → …/img/w_800,e_sepia,e_vignette:60,e_brightness:-10/<id>
+img.url(id, { transformation: { effects: ["pixelateFaces"] } });          // hide faces (or { blurFaces: 800 })
+img.url(id, { transformation: { effects: [{ tint: { amount: 40, color: "ff8800" } }], angle: 15 } });
+img.url(id, { transformation: { width: 800, height: 800, crop: "pad", background: "blurred" } });
+```
+
+Up to 5, each once, applied in the order given: `"grayscale"`, `"sepia"`, `"negate"`, `"autoContrast"`,
+`{ blur: 1..2000 }`, `{ sharpen: 1..2000 }`, `{ brightness: -100..100 }`, `{ contrast: -100..100 }`,
+`{ saturation: -100..100 }`, `{ hue: 0..360 }`, `{ gamma: -50..150 }`, `{ tint: { amount: 0..100, color } }`,
+`{ vignette: 1..100 }`, `{ pixelate: 2..200 }`, `{ median: 3..15 odd }`, `{ trim: 0..255 }`,
+`{ pixelateFaces: 2..200 }`, `{ blurFaces: 1..2000 }`. Names alone (`"blur"`, `"pixelate"`, …) use the
+server's default strength; brightness, contrast, saturation, hue, gamma and tint need a value. A server
+without a face detector answers face effects with 501. `effect(spec)` gives one effect as URL text.
 
 ### Overlays and watermarks (imagepp 0.9+)
 
@@ -42,7 +62,8 @@ Overlay options: `image` (an image id) or `text`, `font` (`arial helvetica verda
 serif courier mono monospace`), `size` (4–500), `bold`, `italic`, `gravity` (`center` and the 8
 compass points), `x` / `y` (whole pixels, or a fraction like `0.03`), `width` (pixels) or
 `relativeWidth` (0–1 of the picture), `opacity` (0–100), `angle`, `tiled`, `blend` (`multiply`,
-`screen`), and for text `color`, `shadow`, `outline: { width, color }`. Any text works: it is
+`screen`), `color` (text colour; on an image layer it recolours a one-colour logo, e.g. `{ image:
+"brand-logo", color: "white" }`, imagepp 0.10+), and for text `shadow`, `outline: { width, color }`. Any text works: it is
 encoded for you, and URLs are percent-encoded for the wire (`encodePath`). `layer(options)` gives one
 layer component (for `saveWatermark`). `noWatermark: true` adds `fl_no_watermark` (works only in a URL
 signed by an admin app).

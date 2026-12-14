@@ -5,6 +5,25 @@ starts at 0.1.0 and works with imagepp server 0.8.0+.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-15
+
+### Added
+- `@imagepp/js` `transformation()` speaks imagepp 0.10 (Stage 10a):
+  - `effects: [...]`, up to 5, applied in order: `"sepia"`, `"negate"`, `"grayscale"`, `"autoContrast"`,
+    `{ blur }`, `{ sharpen }`, `{ brightness }`, `{ contrast }`, `{ saturation }`, `{ hue }`, `{ gamma }`,
+    `{ tint: { amount, color } }`, `{ vignette }`, `{ pixelate }`, `{ median }`, `{ trim }`,
+    and face privacy `"pixelateFaces"` / `{ blurFaces }`. A name alone uses the server default.
+    Ranges, duplicates and the limit of 5 are checked before a URL is built.
+  - `angle` (`a_`, -360..360), crops `"limit"`, `"mfit"`, `"lfill"`,
+    `background: "blurred"` / `{ blurred: n }` for a blurred copy behind `crop: "pad"`.
+  - `color` on an image overlay recolours a one-colour logo (`l_logo,co_white`).
+  - `effect(spec)` exported: one effect as URL text.
+- Live server test renders every new option on a real imagepp 0.10 server.
+
+### Changed
+- All packages 0.5.0 (siblings need ^0.5.0). `effect` (one effect) still works and is the same as `effects: [effect]`.
+  `color` on an image overlay no longer throws; `shadow` / `outline` still do. Needs imagepp server 0.10.0 for the new options.
+
 ## [0.4.0] - 2026-12-13
 
 ### Added

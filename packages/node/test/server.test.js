@@ -185,3 +185,39 @@ test("overlays and automatic watermarks (imagepp 0.9)", { skip }, async () => {
   await root.deleteWatermark("sdk-shop");
   assert.deepEqual(await bytes(app.url(shoe.id)), scene);
 });
+
+test("effects, rotation, new crops, blurred pad and logo colour (imagepp 0.10)", { skip }, async () => {
+  const face = await app.upload(readFileSync(join(FIX, "face.jpg")), { filename: "face.jpg", onDuplicate: "allow" });
+  await app.upload(readFileSync(join(FIX, "logo.png")), { filename: "logo.png", id: "sdk-logo10", onDuplicate: "allow" });
+  const get = async (t) => {
+    const url = app.url(face.id, { transformation: t });
+    const r = await fetch(url);
+    return { url, status: r.status, body: Buffer.from(await r.arrayBuffer()) };
+  };
+  const ok = async (t) => {
+    const r = await get(t);
+    assert.ok(r.status === 200, `${r.url} -> ${r.status} ${r.body}`);
+    return r.body;
+  };
+  const plain = await ok({ width: 120 });
+  for (const t of [
+    { width: 120, effects: ["sepia", { vignette: 60 }, { brightness: -10 }] },
+    { width: 120, effects: [{ tint: { amount: 40, color: "ff8800" } }, "autoContrast", { sharpen: 300 }] },
+    { width: 120, effects: [{ hue: 90 }, { gamma: 20 }, { saturation: 50 }, { contrast: 30 }, "negate"] },
+    { width: 120, effects: [{ pixelate: 8 }, { median: 5 }, "trim"] },
+    { width: 120, angle: 30 },
+    { width: 120, height: 120, crop: "lfill" },
+    { width: 120, height: 200, crop: "pad", background: { blurred: 200 } },
+    { width: 120, overlay: { image: "sdk-logo10", color: "white", gravity: "south_east" } },
+  ])
+    assert.notDeepEqual(await ok(t), plain, JSON.stringify(t));
+  // face.jpg is bigger than 120 px: limit shrinks like scale, mfit keeps it at least 120
+  assert.deepEqual(await ok({ width: 120, crop: "limit" }), plain);
+  await ok({ width: 120, crop: "mfit" });
+  // face effects: 200 with a detector, 501 when the server was built without one
+  const faces = await get({ width: 200, effects: ["pixelateFaces"] });
+  assert.ok([200, 501].includes(faces.status), `${faces.url} -> ${faces.status}`);
+  // the server agrees with the SDK on what is wrong
+  const bad = await fetch(app.url(face.id, { transformation: { raw: "e_sepia,e_sepia" } }));
+  assert.equal(bad.status, 400);
+});

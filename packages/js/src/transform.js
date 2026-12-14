@@ -1,7 +1,7 @@
 /**
  * Transformation builder: typed options -> imagepp's URL text ("w_200,h_200,c_fill,f_auto").
  * Same parameters as the server (see imagepp's README "Transformations").
- * @typedef {"scale" | "fill" | "fit" | "thumb" | "pad" | "crop"} Crop
+ * @typedef {"scale" | "fill" | "fit" | "thumb" | "pad" | "crop" | "limit" | "mfit" | "lfill"} Crop
  */
 /**
  * @typedef {| "center" | "auto" | "face" | "faces" | "north" | "north_east" | "east" | "south_east" | "south" | "south_west" | "west" | "north_west"} Gravity
@@ -20,9 +20,12 @@
  * @property {number | "auto"} [quality]
  * @property {number | "max"} [radius] pixels, or "max" for a circle
  * @property {{ width: number, color: string }} [border]
- * @property {string} [background] colour for c_pad and transparent areas in JPEG: "fff", "ff0000", "transparent", ...
+ * @property {string | { blurred: number }} [background] colour for c_pad, a_ corners and transparent areas in JPEG:
+ *   "fff", "ff0000", "transparent", ... - or "blurred" / { blurred: 1..2000 } (with crop "pad": a blurred copy of the picture)
  * @property {string} [color] letter colour for initials avatars
- * @property {"grayscale" | { blur: number }} [effect]
+ * @property {Effect} [effect] one effect (kept for compatibility; same as effects: [effect])
+ * @property {Effect[]} [effects] up to 5 effects, applied in this order
+ * @property {number} [angle] rotate the picture -360..360 degrees clockwise (a_)
  * @property {number | "auto"} [dpr] device pixel ratio 1..4, or "auto" (client hint)
  * @property {string} [defaultImage] default image id when the requested one doesn't exist
  * @property {string} [named] a named transformation (t_<name>); other options override it
@@ -30,6 +33,17 @@
  *   signed by an app with the admin permission)
  * @property {Overlay | Overlay[]} [overlay] layers drawn on the picture (watermarks, logos, text), in order
  * @property {string} [raw] extra raw parameters appended as-is, e.g. "q_70"
+ */
+
+/**
+ * An effect: a name, or { name: value }. Names (camelCase or snake_case):
+ *   "grayscale" "sepia" "negate" "autoContrast" (no value)
+ *   { blur: 1..2000 } { sharpen: 1..2000 } { brightness: -100..100 } { contrast: -100..100 }
+ *   { saturation: -100..100 } { hue: 0..360 } { gamma: -50..150 } { tint: { amount: 0..100, color } }
+ *   { vignette: 1..100 } { pixelate: 2..200 } { median: 3..15 odd } { trim: 0..255 }
+ *   { pixelateFaces: 2..200 } { blurFaces: 1..2000 }
+ *   "blur" "sharpen" "vignette" "pixelate" "median" "trim" "pixelateFaces" "blurFaces" alone use the server default.
+ * @typedef {string | Object<string, number | { amount: number, color: string }>} Effect
  */
 
 /**
@@ -53,7 +67,7 @@
  * @property {number} [angle] -360..360, clockwise
  * @property {boolean} [tiled] repeat over the whole picture
  * @property {"multiply" | "screen"} [blend]
- * @property {string} [color] text colour
+ * @property {string} [color] text colour; on an image layer: recolour the logo (every visible pixel, transparency kept)
  * @property {boolean} [shadow] text drop shadow
  * @property {{ width: number, color: string }} [outline] text outline, width 1..20
  */
@@ -70,6 +84,64 @@ function color(name, v) {
   const c = v.trim();
   if (!COLOR.test(c)) throw new RangeError(`${name}: "${v}" is not a colour (hex like "ff8800" or a name)`);
   return c.replace(/^#/, "");
+}
+
+// name -> [min, max, needsValue] (null range: takes no value)
+const EFFECTS = {
+  blur: [1, 2000, false],
+  grayscale: null,
+  sepia: null,
+  negate: null,
+  auto_contrast: null,
+  sharpen: [1, 2000, false],
+  brightness: [-100, 100, true],
+  contrast: [-100, 100, true],
+  saturation: [-100, 100, true],
+  hue: [0, 360, true],
+  gamma: [-50, 150, true],
+  tint: [0, 100, true],
+  vignette: [1, 100, false],
+  pixelate: [2, 200, false],
+  median: [3, 15, false],
+  trim: [0, 255, false],
+  pixelate_faces: [2, 200, false],
+  blur_faces: [1, 2000, false],
+};
+
+const snake = (n) => n.replace(/[A-Z]/g, (c) => "_" + c.toLowerCase());
+
+/**
+ * One effect -> "e_sepia", "e_blur:300", "e_tint:40:ff8800".
+ * @param {Effect} e
+ * @returns {string}
+ */
+export function effect(e) {
+  let name, value;
+  if (typeof e === "string") name = snake(e);
+  else if (e && typeof e === "object") {
+    const keys = Object.keys(e);
+    if (keys.length !== 1) throw new RangeError("effect: one name per object, e.g. { blur: 300 }");
+    name = snake(keys[0]);
+    value = e[keys[0]];
+  } else throw new TypeError('effect: a name like "sepia" or an object like { blur: 300 }');
+  if (name === "greyscale") name = "grayscale";
+  if (!(name in EFFECTS)) throw new RangeError(`effect: unknown "${name}" (use ${Object.keys(EFFECTS).join(", ")})`);
+  const spec = EFFECTS[name];
+  if (spec === null) {
+    if (value !== undefined && value !== true) throw new RangeError(`effect ${name} takes no value`);
+    return `e_${name}`;
+  }
+  if (name === "tint") {
+    if (!value || typeof value !== "object") throw new RangeError("effect tint: { tint: { amount: 0..100, color } }");
+    return `e_tint:${int("tint.amount", value.amount, 0, 100)}:${color("tint.color", value.color)}`;
+  }
+  if (value === undefined || value === true) {
+    if (spec[2]) throw new RangeError(`effect ${name} needs a value ${spec[0]}..${spec[1]}`);
+    return `e_${name}`;
+  }
+  int(`effect ${name}`, value, spec[0], spec[1]);
+  if (name === "median" && value % 2 === 0) throw new RangeError("effect median: an odd size 3..15");
+  return `e_${name}:${value}`;
 }
 
 /**
@@ -94,11 +166,23 @@ export function transformation(o = {}) {
   if (o.gravity) parts.push(`g_${o.gravity}`);
   if (o.radius !== undefined) parts.push(o.radius === "max" ? "r_max" : `r_${int("radius", o.radius, 1, 5000)}`);
   if (o.border) parts.push(`bo_${int("border.width", o.border.width, 1, 100)}_${color("border.color", o.border.color)}`);
-  if (o.background) parts.push(`b_${color("background", o.background)}`);
+  if (o.angle) parts.push(`a_${int("angle", o.angle, -360, 360)}`);
+  if (o.background) {
+    if (o.background === "blurred") parts.push("b_blurred");
+    else if (typeof o.background === "object")
+      parts.push(`b_blurred:${int("background.blurred", o.background.blurred, 1, 2000)}`);
+    else parts.push(`b_${color("background", o.background)}`);
+  }
   if (o.color) parts.push(`co_${color("color", o.color)}`);
-  if (o.effect) {
-    if (o.effect === "grayscale") parts.push("e_grayscale");
-    else parts.push(`e_blur:${int("effect.blur", o.effect.blur, 1, 2000)}`);
+  const effects = [...(o.effect !== undefined ? [o.effect] : []), ...(o.effects ?? [])];
+  if (effects.length > 5) throw new RangeError("effects: at most 5");
+  const done = new Set();
+  for (const e of effects) {
+    const text = effect(e);
+    const n = text.split(":")[0];
+    if (done.has(n)) throw new RangeError(`effects: ${n.slice(2)} given twice`);
+    done.add(n);
+    parts.push(text);
   }
   if (o.dpr !== undefined) {
     if (o.dpr === "auto") parts.push("dpr_auto");
@@ -154,7 +238,9 @@ export function layer(l) {
   if (hasImage) {
     if (!isImageId(l.image)) throw new RangeError(`overlay.image: "${l.image}" is not an image id`);
     parts.push(`l_${l.image}`);
-    if (l.color !== undefined || l.shadow || l.outline) throw new RangeError("overlay: color, shadow and outline are for text");
+    // color on an image layer recolours it: every visible pixel becomes the colour (one-colour logos)
+    if (l.color !== undefined) parts.push(`co_${color("overlay.color", l.color)}`);
+    if (l.shadow || l.outline) throw new RangeError("overlay: shadow and outline are for text");
   } else {
     const text = String(l.text);
     if (!text || new TextEncoder().encode(text).length > 200) throw new RangeError("overlay.text: 1..200 bytes");
