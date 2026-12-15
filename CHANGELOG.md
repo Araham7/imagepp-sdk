@@ -5,6 +5,24 @@ starts at 0.1.0 and works with imagepp server 0.8.0+.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-15
+
+### Added
+- `@imagepp/react` upload widget handles **animated GIF / WebP and PDF** (allow them with `accept`, e.g.
+  `["image/*", "application/pdf"]`):
+  - they go up exactly as they are: no crop dialog, no edits, no downscale (those would keep only one
+    frame or page); the list says "animation: uploaded as it is" / "PDF, 2 pages"
+  - animated previews play in the list; PDFs show a "PDF" card, then the server's page-1 thumbnail
+    (`/img/pg_1,w_120/<id>`) once uploaded (the card stays if the thumbnail can't load)
+  - animations are recognised from the bytes (GIF frames counted by walking its blocks, the WebP
+    VP8X animation flag); a one-frame GIF is a normal photo (cropping / editing allowed)
+  - engine: `fileKind()`, `gifFrames()`, `webpAnimated()`; `sniffType()` knows `application/pdf`;
+    `validateFile()` returns `kind` (`"image" | "animation" | "pdf"`) and `image: null` for PDFs
+  - labels `animationAsIs`, `pdfAsIs`, `pdfPages(n)`, `pdfBadge` (Hindi in the example)
+- Example: a "GIFs and PDFs" widget; the Playwright e2e uploads an animated GIF and a 2-page PDF and
+  checks the previews and what arrived (6 frames, 2 pages, page-1 thumbnail). CI runs it against
+  imagepp 0.12 with `ALLOW_PDF=true` (imagepp now needs `libqpdf-dev`).
+
 ## [0.6.0] - 2026-12-15
 
 ### Added

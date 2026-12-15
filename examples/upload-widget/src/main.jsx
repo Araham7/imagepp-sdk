@@ -47,6 +47,9 @@ const hindi = {
   transparentNote: "हटाया हुआ हिस्सा पारदर्शी रहेगा, इसलिए फ़ोटो PNG में सेव होगी।",
   changePhoto: "फ़ोटो बदलें",
   uploadPhoto: "फ़ोटो लगाएँ",
+  animationAsIs: "एनिमेशन: जैसा है वैसा अपलोड (हर फ़्रेम रहेगा)",
+  pdfAsIs: "PDF: जैसा है वैसा अपलोड",
+  pdfPages: (n) => `PDF, ${n} पेज`,
 };
 
 function App({ baseUrl }) {
@@ -109,6 +112,19 @@ function App({ baseUrl }) {
             labels={labels}
             onUpload={remember}
             data-testid="quick"
+          />
+        </section>
+
+        <section aria-labelledby="files-h">
+          <h2 id="files-h">Animated GIFs and PDFs (uploaded as they are)</h2>
+          <UploadWidget
+            signUrl="/api/sign?kind=files"
+            accept={["image/*", "application/pdf"]}
+            crop={{ aspects: ["free", "1:1"] }}
+            paste={false}
+            maxBytes="5mb"
+            labels={labels}
+            onUpload={remember}
           />
         </section>
 

@@ -105,6 +105,26 @@ zoom, arrow keys to move (Shift = faster), `R` or the button to turn 90°, Enter
 cancel. Photos come out upright (EXIF orientation is applied), and only pixels are uploaded after a
 crop, so the camera's EXIF and GPS data are gone too.
 
+### Animated GIFs and PDFs
+
+Allow them with `accept` (the default is JPEG, PNG, WebP). They are uploaded **exactly as they are**:
+no crop, no edits and no downscale, because those work on one picture and would lose the other
+frames or pages. The list says so ("animation: uploaded as it is", "PDF, 2 pages").
+
+```jsx
+<UploadWidget signUrl="/api/imagepp/sign" accept={["image/*", "application/pdf"]} crop />
+```
+
+- An **animated GIF / WebP** is found from its bytes (frames counted in the browser) and plays in the
+  list's preview. A GIF with one frame is a normal photo and can be cropped and edited.
+- A **PDF** shows a "PDF" card while it uploads, then the server's page-1 thumbnail
+  (`/img/pg_1,w_120/<id>`; the card stays if the server needs signed URLs). The imagepp server must
+  allow PDFs (`ALLOW_PDF=true`), and it removes the PDF's metadata, scripts and attachments on upload.
+- Labels: `animationAsIs`, `pdfAsIs`, `pdfPages(n)`, `pdfBadge`.
+- Engine (no React): `fileKind(blob, type)`, `gifFrames(bytes)`, `webpAnimated(bytes)`; `sniffType`
+  knows `application/pdf`; `validateFile` returns `{ ok, image, kind: "image" | "animation" | "pdf" }`
+  (`image` is null for a PDF).
+
 ### Edit before upload
 
 The dialog has a **Crop** and an **Edit** tab. Edit tools:

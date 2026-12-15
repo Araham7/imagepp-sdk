@@ -695,6 +695,46 @@ async function drag(page, from, to, steps = 8) {
   await ctx.close();
 }
 
+// ======================================================================== animated GIF + PDF (0.7.0)
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.goto(PAGE);
+  const files = page.locator("section", { has: page.locator("#files-h") });
+  const before = await page.evaluate(() => (window.__uploads ?? []).length);
+  await files.locator('input[data-ipp="file"]').setInputFiles([f("animated.gif"), f("doc.pdf")]);
+  await sleep(500);
+  ok((await page.locator(".ipp-stage").count()) === 0, "animation / PDF: no crop dialog (they go up as they are)");
+  await waitFor(async () => (await page.evaluate(() => (window.__uploads ?? []).length)) === before + 2, 30000, "GIF + PDF uploads");
+  const ups = (await page.evaluate(() => window.__uploads)).slice(before);
+  const gifUp = ups.find((u) => u.format === "gif");
+  const pdfUp = ups.find((u) => u.format === "pdf");
+  ok((await files.locator('[data-ipp="animated-thumb"]').count()) === 1, "animated GIF: animated preview in the list");
+  ok(/every frame/.test(await files.locator(".ipp-item").first().innerText()), "animated GIF: list says it is uploaded as it is");
+  const gs = gifUp && (await admin.get(gifUp.id));
+  ok(gs && gs.pages === 6 && gs.animated === true, "animated GIF arrived with all 6 frames", gs ? `${gs.pages} frames` : "missing");
+  const ps = pdfUp && (await admin.get(pdfUp.id));
+  ok(ps && ps.pages === 2, "PDF arrived with 2 pages", ps ? `${ps.pages} pages` : "missing");
+  await waitFor(
+    async () => files.locator('img[data-ipp="pdf-thumb"]').evaluate((i) => i.complete && i.naturalWidth > 0).catch(() => false),
+    20000,
+    "PDF thumbnail",
+  );
+  const thumb = await files.locator('img[data-ipp="pdf-thumb"]').getAttribute("src");
+  ok(/\/img\/pg_1,w_120\//.test(thumb ?? ""), "PDF: page-1 thumbnail from the server after upload", thumb ?? "");
+  ok(/2 pages/.test(await files.locator(".ipp-item", { has: page.locator('img[data-ipp="pdf-thumb"]') }).innerText()), "PDF: list shows the page count");
+  const gifBytes = gifUp && (await serverImage(gifUp.id)).bytes;
+  ok(gifBytes && gifBytes.subarray(0, 6).toString() === "GIF89a", "the delivered GIF is still a GIF");
+  if (process.env.MEDIA_SHOTS) {
+    mkdirSync(process.env.MEDIA_SHOTS, { recursive: true });
+    await files.screenshot({ path: `${process.env.MEDIA_SHOTS}/gif-and-pdf-uploaded.png` });
+  }
+  ok(errors.length === 0, "animation / PDF: no page errors", errors.join(" | "));
+  await ctx.close();
+}
+
 await browser.close();
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length} passed, ${failed.length} failed`);

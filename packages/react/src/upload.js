@@ -18,7 +18,14 @@ import { editedCanvas, hasTransparency, makeCanvas } from "./edit.js";
 /** Formats the imagepp server accepts. */
 export const DEFAULT_ACCEPT = ["image/jpeg", "image/png", "image/webp"];
 
-const TYPE_NAMES = { "image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WebP", "image/gif": "GIF", "image/avif": "AVIF" };
+const TYPE_NAMES = {
+  "image/jpeg": "JPEG",
+  "image/png": "PNG",
+  "image/webp": "WebP",
+  "image/gif": "GIF",
+  "image/avif": "AVIF",
+  "application/pdf": "PDF",
+};
 const EXT_TYPES = {
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
@@ -26,6 +33,7 @@ const EXT_TYPES = {
   webp: "image/webp",
   gif: "image/gif",
   avif: "image/avif",
+  pdf: "application/pdf",
 };
 
 /**
@@ -106,7 +114,8 @@ export function matchesAccept(file, accept) {
 /**
  * The real format, from the first bytes (a renamed text file is not an image).
  * @param {Blob} blob
- * @returns {Promise<string | null>} "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "image/avif" | null
+ * @returns {Promise<string | null>} "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "image/avif" |
+ *   "application/pdf" | null
  */
 export async function sniffType(blob) {
   const b = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
@@ -116,7 +125,77 @@ export async function sniffType(blob) {
   if (s(0, "RIFF") && s(8, "WEBP")) return "image/webp";
   if (s(0, "GIF8")) return "image/gif";
   if (s(4, "ftyp") && (s(8, "avif") || s(8, "avis"))) return "image/avif";
+  if (s(0, "%PDF-")) return "application/pdf";
   return null;
+}
+
+/**
+ * Frames in a GIF (its image descriptors), 0 when the data is not a readable GIF. Reads the block
+ * structure, so a 0x2C byte inside image data is not miscounted.
+ * @param {Uint8Array} b
+ * @returns {number}
+ */
+export function gifFrames(b) {
+  if (b.length < 13 || b[0] !== 0x47 || b[1] !== 0x49 || b[2] !== 0x46) return 0;
+  let p = 13;
+  if (b[10] & 0x80) p += 3 * (1 << ((b[10] & 7) + 1)); // global colour table
+  const skipSubBlocks = () => {
+    while (p < b.length) {
+      const n = b[p++];
+      if (n === 0) return true;
+      p += n;
+    }
+    return false;
+  };
+  let frames = 0;
+  while (p < b.length) {
+    const t = b[p++];
+    if (t === 0x3b) break; // trailer
+    if (t === 0x21) {
+      p++; // extension label
+      if (!skipSubBlocks()) break;
+    } else if (t === 0x2c) {
+      if (p + 9 > b.length) break;
+      const flags = b[p + 8];
+      p += 9;
+      if (flags & 0x80) p += 3 * (1 << ((flags & 7) + 1)); // local colour table
+      p++; // LZW minimum code size
+      if (!skipSubBlocks()) {
+        frames++;
+        break;
+      }
+      frames++;
+    } else break;
+  }
+  return frames;
+}
+
+/**
+ * Is this an animated WebP? (an extended "VP8X" header with the animation flag, or an ANIM chunk)
+ * @param {Uint8Array} b the first 64 bytes or more
+ * @returns {boolean}
+ */
+export function webpAnimated(b) {
+  const s = (i, str) => [...str].every((ch, k) => b[i + k] === ch.charCodeAt(0));
+  if (b.length < 21 || !s(0, "RIFF") || !s(8, "WEBP")) return false;
+  return s(12, "VP8X") && (b[20] & 0x02) !== 0;
+}
+
+/**
+ * What kind of upload this is: "image" (can be cropped / edited), "animation" (an animated GIF / WebP,
+ * uploaded as it is so every frame survives) or "pdf" (uploaded as it is).
+ * @param {Blob} blob
+ * @param {string | null} type from sniffType()
+ * @returns {Promise<{ kind: "image" | "animation" | "pdf", frames?: number }>}
+ */
+export async function fileKind(blob, type) {
+  if (type === "application/pdf") return { kind: "pdf" };
+  if (type === "image/gif") {
+    const frames = gifFrames(new Uint8Array(await blob.arrayBuffer()));
+    return frames > 1 ? { kind: "animation", frames } : { kind: "image" };
+  }
+  if (type === "image/webp") return webpAnimated(new Uint8Array(await blob.slice(0, 64).arrayBuffer())) ? { kind: "animation" } : { kind: "image" };
+  return { kind: "image" };
 }
 
 /**
@@ -224,7 +303,8 @@ export async function decodeImage(blob) {
  * @param {Rules} [rules]
  * @param {import("./labels.js").Labels} [labels]
  * @param {{ decode?: (blob: Blob) => Promise<DecodedImage> }} [o] decoder (tests)
- * @returns {Promise<{ ok: true, image: DecodedImage } | { ok: false, rejection: Rejection }>}
+ * @returns {Promise<{ ok: true, image: DecodedImage | null, kind: "image" | "animation" | "pdf", frames?: number } |
+ *   { ok: false, rejection: Rejection }>} image is null for a PDF (no pixels in the browser)
  */
 export async function validateFile(file, rules = {}, labels = defaultLabels, o = {}) {
   const name = file.name || "file";
@@ -241,6 +321,8 @@ export async function validateFile(file, rules = {}, labels = defaultLabels, o =
     return a === real;
   });
   if (!realOk) return { ok: false, rejection: { code: "type", name, message: labels.badType(name, describeAccept(accept)) } };
+  const kind = await fileKind(file, real);
+  if (kind.kind === "pdf") return { ok: true, image: null, kind: "pdf" }; // the server checks pages and sizes
   let image;
   try {
     image = await (o.decode ?? decodeImage)(file);
@@ -252,7 +334,7 @@ export async function validateFile(file, rules = {}, labels = defaultLabels, o =
     image.close();
     return { ok: false, rejection: dims };
   }
-  return { ok: true, image };
+  return { ok: true, image, ...kind };
 }
 
 /**

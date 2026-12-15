@@ -232,7 +232,13 @@ export function useImageppUpload(options = {}) {
         try {
           const v = await validateFile(file, rules, labels, { decode: o.decode });
           if (!v.ok) rejected.push(v.rejection);
-          else if (dialog) accepted.push({ key: ++keyRef.current, file, image: v.image });
+          else if (v.kind === "pdf" || v.kind === "animation") {
+            // uploaded exactly as they are: no crop / edit / downscale (that would keep only one frame or
+            // page); the list says so
+            const width = v.image?.width ?? 0, height = v.image?.height ?? 0;
+            v.image?.close();
+            queue.add([{ file, name: file.name, width, height, meta: { kind: v.kind, frames: v.frames } }]);
+          } else if (dialog) accepted.push({ key: ++keyRef.current, file, image: v.image });
           else await enqueue(file, v.image, null, 0);
         } catch (e) {
           rejected.push({ code: "notImage", name: file.name, message: labels.notImage(file.name || "file") });
@@ -1290,7 +1296,39 @@ function useAnnouncements(items, labels) {
 
 const busy = (s) => s === "queued" || s === "signing" || s === "uploading";
 
+function kindNote(it, labels) {
+  const k = it.meta?.kind;
+  if (k === "animation") return labels.animationAsIs;
+  if (k === "pdf") return it.result?.pages ? labels.pdfPages(it.result.pages) : labels.pdfAsIs;
+  return "";
+}
+
+/** a server URL of page 1 / frame 1, small: `/img/<id>` -> `/img/pg_1,w_<px>/<id>` */
+export function serverThumb(result, px = 120) {
+  const url = typeof result?.url === "string" ? result.url : "";
+  const m = /^(.*\/img\/)([^/?#]+)$/.exec(url);
+  return m ? `${m[1]}pg_1,w_${px}/${m[2]}` : "";
+}
+
+function Thumb({ it, src, labels }) {
+  const [failed, setFailed] = useState(false); // e.g. signed delivery: keep the PDF card
+  if (it.meta?.kind === "pdf") {
+    const thumb = it.status === "done" ? serverThumb(it.result, 120) : "";
+    if (thumb && !failed)
+      return h("img", { className: "ipp-thumb", src: thumb, alt: "", "data-ipp": "pdf-thumb", onError: () => setFailed(true) });
+    return h("span", { className: "ipp-thumb ipp-thumb-pdf", "aria-hidden": "true", "data-ipp": "pdf-card" }, labels.pdfBadge);
+  }
+  // an animated GIF / WebP plays in <img> by itself
+  return h("img", { className: "ipp-thumb", src, alt: "", "data-ipp": it.meta?.kind === "animation" ? "animated-thumb" : undefined });
+}
+
 function statusText(it, labels) {
+  const note = kindNote(it, labels);
+  const text = baseStatus(it, labels);
+  return note ? `${text} · ${note}` : text;
+}
+
+function baseStatus(it, labels) {
   if (it.status === "uploading") return `${labels.uploading} ${Math.round(it.progress * 100)}%`;
   if (it.status === "signing") return labels.uploading;
   if (it.status === "queued") return labels.queued;
@@ -1574,7 +1612,7 @@ export function UploadWidget(props) {
             h(
               "li",
               { key: it.id, className: `ipp-item is-${it.status}`, "data-status": it.status },
-              h("img", { className: "ipp-thumb", src: previews.get(it.id), alt: "" }),
+              h(Thumb, { it, src: previews.get(it.id), labels }),
               h(
                 "div",
                 { className: "ipp-meta" },

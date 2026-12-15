@@ -19,6 +19,7 @@ const sign = signUploadHandler(imagepp, {
     const kind = new URL(req.url, "http://x").searchParams.get("kind");
     if (kind === "avatar") return { folder: "examples/avatars", tags: ["avatar"] };
     if (kind === "quick") return { folder: "examples/quick" };
+    if (kind === "files") return { folder: "examples/files" };
     return { folder: "examples/gallery", tags: ["gallery"] };
   },
 });

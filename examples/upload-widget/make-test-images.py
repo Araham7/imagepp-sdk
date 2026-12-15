@@ -29,3 +29,21 @@ Image.frombytes("RGB",(1000,800),os.urandom(1000*800*3)).save(f"{d}/edit-noise.p
 # > 5 MB real PNG (random noise does not compress)
 n=Image.frombytes("RGB",(1500,1300),os.urandom(1500*1300*3)); n.save(f"{d}/huge-noise.png")
 for f in sorted(os.listdir(d)): print(f, os.path.getsize(f"{d}/{f}"))
+
+# an animated GIF (6 frames, a square moving across) and a 2-page PDF: uploaded as they are
+frames=[]
+for i in range(6):
+    fr=Image.new("RGB",(300,200),(30,30,60)); ImageDraw.Draw(fr).rectangle([20+i*40,70,80+i*40,130],fill=(240,200,40)); frames.append(fr)
+frames[0].save(f"{d}/animated.gif",save_all=True,append_images=frames[1:],duration=120,loop=0)
+pages=[((300,200),"1 0 0 rg 20 20 260 160 re f"),((200,300),"0 0 1 rg 20 20 160 260 re f")]
+objs=["<< /Type /Catalog /Pages 2 0 R >>","<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>"]
+for i,((w,h),draw) in enumerate(pages):
+    objs.append("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %d %d] /Contents %d 0 R >>"%(w,h,4+2*i))
+    objs.append("<< /Length %d >>\nstream\n%s\nendstream"%(len(draw),draw))
+out,offs=b"%PDF-1.4\n",[]
+for n,o in enumerate(objs,1):
+    offs.append(len(out)); out+=b"%d 0 obj\n%s\nendobj\n"%(n,o.encode())
+x=len(out); out+=b"xref\n0 %d\n0000000000 65535 f \n"%(len(objs)+1)
+for o in offs: out+=b"%010d 00000 n \n"%o
+out+=b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n"%(len(objs)+1,x)
+open(f"{d}/doc.pdf","wb").write(out)

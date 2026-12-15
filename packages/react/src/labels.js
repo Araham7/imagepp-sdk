@@ -33,6 +33,11 @@ export const defaultLabels = {
   /** @param {string} name @param {string} message */
   failedOne: (name, message) => `${name} failed: ${message}`,
   allDone: "All uploads finished",
+  animationAsIs: "animation: uploaded as it is (no crop or edits, every frame kept)",
+  pdfAsIs: "PDF: uploaded as it is",
+  /** @param {number} n */
+  pdfPages: (n) => `PDF, ${n} ${n === 1 ? "page" : "pages"}`,
+  pdfBadge: "PDF",
 
   // validation
   /** @param {string} name @param {string} accept */
