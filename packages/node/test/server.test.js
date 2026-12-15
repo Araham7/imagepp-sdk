@@ -3,11 +3,12 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createServer } from "node:http";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { Imagepp, ImageppError } from "../src/index.js";
+import { Imagepp, ImageppError, verifyWebhook } from "../src/index.js";
 
 const BIN = process.env.IMAGEPP_BIN;
 const FIX = process.env.IMAGEPP_FIXTURES; // imagepp/tests/fixtures
@@ -31,6 +32,10 @@ before(async () => {
       TMP_DIR: join(dir, "t"),
       REMOTE_UPLOAD_ALLOW_PRIVATE: "true",
       ALLOW_PDF: "true",
+      WEBHOOK_ALLOW_PRIVATE: "true",
+      WEBHOOK_RETRY_DELAYS: "1",
+      MODERATION: "manual",
+      MODERATION_FOLDERS: "review",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -259,4 +264,88 @@ test("animated GIF / WebP and PDF pages (imagepp 0.11)", { skip }, async () => {
   assert.equal(p2.status, 200);
   assert.deepEqual([p2.body.readUInt32BE(16), p2.body.readUInt32BE(20)], [200, 300]);
   assert.equal((await fetchT(pdf.id, { page: 3 })).status, 400);
+});
+
+test("webhooks and moderation (imagepp 0.13)", { skip }, async () => {
+  // a receiver that checks every signature; the first request fails (retried after 1 s)
+  const got = [];
+  let secret = "",
+    failFirst = true,
+    bad = 0;
+  const rx = createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      if (failFirst) {
+        failFirst = false;
+        return res.writeHead(500).end();
+      }
+      try {
+        got.push(verifyWebhook(Buffer.concat(chunks), req.headers["imagepp-signature"], secret));
+        res.writeHead(204).end();
+      } catch {
+        bad++;
+        res.writeHead(400).end();
+      }
+    });
+  });
+  await new Promise((r) => rx.listen(0, "127.0.0.1", r));
+  const wait = async (fn) => {
+    for (let i = 0; i < 100; i++) {
+      const v = fn();
+      if (v) return v;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return undefined;
+  };
+  try {
+    const hook = await root.saveWebhook({
+      url: `http://127.0.0.1:${rx.address().port}/h`,
+      events: ["image.uploaded", "moderation.approved", "moderation.rejected", "moderation.pending"],
+    });
+    secret = hook.secret;
+    assert.match(secret, /^whsec_/);
+    assert.deepEqual(
+      (await root.webhooks()).map((w) => w.id),
+      [hook.id],
+    );
+
+    const img = await app.upload(join(FIX, "photo.jpg"), { folder: "review", onDuplicate: "allow" });
+    assert.equal(img.moderation.status, "pending");
+    assert.ok(
+      await wait(() => got.find((e) => e.type === "image.uploaded" && e.data.image.id === img.id)),
+      "uploaded event (after a retry)",
+    );
+    assert.ok(await wait(() => got.find((e) => e.type === "moderation.pending" && e.data.image.id === img.id)));
+    assert.equal((await fetch(app.url(img.id))).status, 404, "pending: not public");
+    assert.equal((await fetch(app.signedUrl(img.id))).status, 404, "signed without moderate: still hidden");
+
+    const mod = await root.createApp("mod", ["read", "moderate"]);
+    const m = new Imagepp({ url: mod.connectionString.replace("localhost", "127.0.0.1") });
+    assert.equal((await fetch(m.signedUrl(img.id, { transformation: { width: 50 } }))).status, 200, "moderator sees it");
+    assert.equal(
+      (await m.moderationQueue()).images.some((i) => i.id === img.id),
+      true,
+    );
+    await assert.rejects(app.approve(img.id), (e) => e instanceof ImageppError && e.status === 403);
+
+    assert.equal((await m.approve(img.id)).moderation.status, "approved");
+    assert.equal((await fetch(app.url(img.id))).status, 200);
+    assert.ok(await wait(() => got.find((e) => e.type === "moderation.approved")));
+    const r = await m.reject(img.id, "blurry");
+    assert.deepEqual([r.moderation.status, r.moderation.reason], ["rejected", "blurry"]);
+    assert.equal((await fetch(app.url(img.id))).status, 404);
+    assert.ok(await wait(() => got.find((e) => e.type === "moderation.rejected" && e.data.reason === "blurry")));
+    assert.equal((await root.list({ moderation: "rejected" })).total, 1);
+
+    const log = await root.webhookDeliveries(hook.id);
+    assert.ok(
+      log.deliveries.some((d) => d.attempts === 2 && d.status === "delivered" && d.log[0].status === 500),
+      "retry in the log",
+    );
+    await root.deleteWebhook(hook.id);
+    assert.equal(bad, 0);
+  } finally {
+    rx.close();
+  }
 });

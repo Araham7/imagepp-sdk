@@ -31,6 +31,14 @@ with `crop: "pad"`), `angle` (-360..360), `color`, `effects` (see below; `effect
 and with imagepp 0.11 `page`, `density`, `animated` (see below).
 Bad values throw `RangeError`.
 
+### Moderation (imagepp 0.13+)
+
+Every `ImageRecord` has `moderation: { status: "approved" | "pending" | "rejected", by?, at?, reason? }`.
+`pending` and `rejected` images are not delivered (`/img` answers 404) until a moderator approves them,
+so a URL built with `url()` for a fresh upload into a moderated folder works only after approval. Show
+your own placeholder while `img.moderation?.status !== "approved"`. Webhooks and the moderation API are
+in `@imagepp/node`.
+
 ### Animated images and PDF pages (imagepp 0.11+)
 
 ```js

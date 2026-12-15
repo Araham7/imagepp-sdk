@@ -9,12 +9,13 @@
  *   imagepp backup ./backup
  */
 import { mkdir, readdir, stat, writeFile, access } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { join, extname } from "node:path";
 import { parseArgs } from "node:util";
 
 import { Imagepp, ImageppError } from "@imagepp/node";
 
-const VERSION = "0.4.0";
+const VERSION = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 
 const HELP = `imagepp ${VERSION} — talk to an imagepp server
 
@@ -41,6 +42,19 @@ Organize
   folders [--prefix p]       folder tree with counts
   move-folder <from> <to>
   tags                       tags with counts
+
+Moderation (imagepp 0.13; needs the moderate or admin permission)
+  moderation list            images waiting [--status pending|approved|rejected] [--folder f]
+  moderation approve <id>...
+  moderation reject <id>... [--reason text]
+
+Webhooks (admin)
+  webhooks list
+  webhooks add <url> [--events image.uploaded,image.deleted] [--description text]   (prints the secret once)
+  webhooks remove <id>
+  webhooks test <id>         send a webhook.ping
+  webhooks deliveries <id>   the delivery log
+  webhooks redeliver <delivery-id>
 
 Server
   purge [id]                 clear cached transformations (all: admin)
@@ -81,7 +95,10 @@ function kb(n) {
 function line(img) {
   const where = img.folder ? `${img.folder}/` : "";
   const tags = img.tags?.length ? `  [${img.tags.join(", ")}]` : "";
-  const flags = [img.access === "private" ? "private" : "", img.version > 1 ? `v${img.version}` : ""].filter(Boolean).join(" ");
+  const mod = img.moderation && img.moderation.status !== "approved" ? img.moderation.status : "";
+  const flags = [img.access === "private" ? "private" : "", img.version > 1 ? `v${img.version}` : "", mod]
+    .filter(Boolean)
+    .join(" ");
   return `${img.id.padEnd(18)} ${String(img.width + "x" + img.height).padEnd(11)} ${img.format.padEnd(5)} ${kb(img.bytes).padStart(9)}  ${where}${img.originalName || ""}${tags}${flags ? "  (" + flags + ")" : ""}`;
 }
 
@@ -147,6 +164,10 @@ async function main(argv) {
       expires: { type: "string" },
       prefix: { type: "string" },
       concurrency: { type: "string" },
+      status: { type: "string" },
+      reason: { type: "string" },
+      events: { type: "string" },
+      description: { type: "string" },
     },
   });
   const [cmd, ...args] = positionals;
@@ -184,6 +205,8 @@ async function main(argv) {
     "whoami",
     "health",
     "backup",
+    "moderation",
+    "webhooks",
   ];
   if (!KNOWN.includes(cmd)) throw new UsageError(`unknown command "${cmd}" (imagepp --help)`);
   const c = new Imagepp(o.url ? { url: o.url } : {});
@@ -395,7 +418,7 @@ async function main(argv) {
         }
         // private images need a signature; the original of the exact version
         const u =
-          img.access === "private"
+          img.access === "private" || (img.moderation && img.moderation.status !== "approved")
             ? c.signedUrl(img.id, { version: img.version, expiresIn: 600 })
             : c.url(img.id, { version: img.version });
         const res = await fetch(u);
@@ -409,6 +432,96 @@ async function main(argv) {
       );
       console.log(`backup: ${all.length} images (${fetched} downloaded, ${skipped} already there) → ${dir}`);
       return 0;
+    }
+    case "moderation": {
+      const [sub, ...ids] = args;
+      if (sub === "list" || !sub) {
+        const r = await c.moderationQueue({
+          status: o.status,
+          folder: o.folder,
+          limit: num(o.limit, "limit"),
+          offset: num(o.offset, "offset"),
+        });
+        out(r, () => {
+          for (const img of r.images) console.log(`${line(img)}${img.moderation?.reason ? `  — ${img.moderation.reason}` : ""}`);
+          console.log(`${r.total} ${r.status}`);
+        });
+        return 0;
+      }
+      if (sub !== "approve" && sub !== "reject") throw new UsageError("usage: imagepp moderation list|approve|reject");
+      if (!ids.length) throw new UsageError(`usage: imagepp moderation ${sub} <id>...`);
+      if (ids.length === 1) {
+        const img = sub === "approve" ? await c.approve(ids[0]) : await c.reject(ids[0], o.reason);
+        out(img, () => console.log(`${img.id}: ${img.moderation?.status}`));
+        return 0;
+      }
+      let failed = 0;
+      for (let i = 0; i < ids.length; i += 100) {
+        const r = await c.moderate(ids.slice(i, i + 100), sub, o.reason);
+        failed += r.missing.length;
+        out(r, () => {
+          for (const id of r.ids) console.log(`${id}: ${r.status}`);
+          for (const id of r.missing) console.error(`${id}: not found`);
+        });
+      }
+      return failed ? 1 : 0;
+    }
+    case "webhooks": {
+      const [sub, arg] = args;
+      switch (sub ?? "list") {
+        case "list": {
+          const hooks = await c.webhooks();
+          out(hooks, () => {
+            for (const h of hooks)
+              console.log(
+                `${h.id.padEnd(16)} ${h.enabled ? "on " : "off"} ${h.url}  [${h.events.join(", ")}]${h.description ? `  ${h.description}` : ""}`,
+              );
+            if (!hooks.length) console.log("no webhooks (imagepp webhooks add <url>)");
+          });
+          return 0;
+        }
+        case "add": {
+          if (!arg) throw new UsageError("usage: imagepp webhooks add <url> [--events a,b] [--description text]");
+          const h = await c.saveWebhook({ url: arg, events: csv(o.events) ?? ["*"], description: o.description });
+          out(h, () => {
+            console.log(`${h.id}  ${h.url}  [${h.events.join(", ")}]`);
+            console.log(`secret: ${h.secret}   (shown only now: verifyWebhook(rawBody, header, secret))`);
+          });
+          return 0;
+        }
+        case "remove": {
+          if (!arg) throw new UsageError("usage: imagepp webhooks remove <id>");
+          await c.deleteWebhook(arg);
+          if (!o.json) console.log(`removed ${arg}`);
+          return 0;
+        }
+        case "test": {
+          if (!arg) throw new UsageError("usage: imagepp webhooks test <id>");
+          const r = await c.testWebhook(arg);
+          out(r, () => console.log(`ping ${r.eventId} queued (imagepp webhooks deliveries ${arg})`));
+          return 0;
+        }
+        case "deliveries": {
+          if (!arg) throw new UsageError("usage: imagepp webhooks deliveries <id>");
+          const r = await c.webhookDeliveries(arg, { limit: num(o.limit, "limit"), offset: num(o.offset, "offset") });
+          out(r, () => {
+            for (const d of r.deliveries)
+              console.log(
+                `#${String(d.id).padEnd(6)} ${d.type.padEnd(22)} ${d.status.padEnd(9)} ${d.attempts} attempt(s)${d.lastStatus !== undefined ? `, last ${d.lastStatus || "-"}` : ""}${d.lastError ? ` (${d.lastError})` : ""}`,
+              );
+            console.log(`${r.total} deliveries`);
+          });
+          return 0;
+        }
+        case "redeliver": {
+          if (!arg) throw new UsageError("usage: imagepp webhooks redeliver <delivery-id>");
+          const d = await c.redeliver(Number(arg));
+          out(d, () => console.log(`#${d.id} queued again`));
+          return 0;
+        }
+        default:
+          throw new UsageError("usage: imagepp webhooks list|add|remove|test|deliveries|redeliver");
+      }
     }
     default:
       throw new UsageError(`unknown command "${cmd}" (imagepp --help)`);

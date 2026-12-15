@@ -19,6 +19,14 @@ imagepp initials "Ada Lovelace" -t w_64,r_max
 imagepp folders · imagepp move-folder old new · imagepp tags · imagepp trash · imagepp versions <id>
 imagepp purge [id] · imagepp whoami · imagepp health
 imagepp backup ./backup        # every original (exact version) + metadata.json; run again: only new files
+
+# imagepp 0.13+
+imagepp moderation list [--status pending|approved|rejected] [--folder ugc]
+imagepp moderation approve <id>...
+imagepp moderation reject <id>... --reason "not a photo"
+imagepp webhooks list
+imagepp webhooks add https://api.example.com/hooks/imagepp --events image.uploaded,image.deleted   # prints the secret once
+imagepp webhooks test <id> · imagepp webhooks deliveries <id> · imagepp webhooks redeliver <n> · imagepp webhooks remove <id>
 ```
 
 `--json` prints raw JSON, `--url imagepp://…` instead of the environment variable. Exit codes: 0 ok,

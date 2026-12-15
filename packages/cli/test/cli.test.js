@@ -19,8 +19,11 @@ function run(args, extraEnv = {}) {
 }
 
 test("offline: help, version, bad usage", () => {
-  assert.match(run(["--help"]).out, /imagepp 0\.4\.0/);
-  assert.equal(run(["--version"]).out.trim(), "0.4.0");
+  const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.ok(run(["--help"]).out.startsWith(`imagepp ${version} `));
+  assert.equal(run(["--version"]).out.trim(), version);
+  assert.match(run(["--help"]).out, /moderation approve/);
+  assert.match(run(["--help"]).out, /webhooks add/);
   const bad = run(["frobnicate"], { IMAGEPP_URL: "imagepp://root:x@localhost:1" });
   assert.equal(bad.code, 2);
   assert.match(bad.err, /unknown command/);

@@ -6,6 +6,7 @@
  */
 export { Imagepp, ImageppError } from "./client.js";
 export { signUploadHandler } from "./handler.js";
+export { verifyWebhook, webhookSignature, WebhookVerificationError } from "./webhook.js";
 
 export { parseConnectionString, resolveConfig } from "./config.js";
 

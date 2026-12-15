@@ -63,6 +63,52 @@ admin.signedUrl(id, { transformation: { noWatermark: true } });  // the clean pi
 imagepp.url(id, { transformation: { overlay: { text: "© Me", color: "white", shadow: true, gravity: "south" } } });
 ```
 
+Webhooks (imagepp 0.13+): check that a webhook really comes from your server, then act on it.
+Use the **raw** body (parsing and re-serialising JSON changes it):
+
+```js
+import express from "express";
+import { Imagepp, verifyWebhook, WebhookVerificationError } from "@imagepp/node";
+
+// once (admin): the secret is shown only now
+const hook = await imagepp.saveWebhook({ url: "https://api.example.com/hooks/imagepp", events: ["image.uploaded", "moderation.rejected"] });
+// hook.secret -> IMAGEPP_WEBHOOK_SECRET
+
+app.post("/hooks/imagepp", express.raw({ type: "application/json" }), (req, res) => {
+  let event;
+  try {
+    event = verifyWebhook(req.body, req.get("Imagepp-Signature"), process.env.IMAGEPP_WEBHOOK_SECRET);
+  } catch (e) {
+    if (e instanceof WebhookVerificationError) return res.sendStatus(400);
+    throw e;
+  }
+  // event = { id: "evt_…", type: "image.uploaded", created, data: { image: { id, url, … } } }
+  // event.id is the same on every retry: ignore ones you have already handled
+  res.sendStatus(204);   // any 2xx = delivered; anything else is retried (1 min … 12 h, 8 attempts)
+});
+```
+
+`verifyWebhook(rawBody, header, secret, { toleranceSec = 300 })` checks `Imagepp-Signature:
+t=<unix>,v1=<hex HMAC-SHA256(secret, "t.body")>` in constant time and refuses timestamps further than
+`toleranceSec` away (replay protection; `0` turns the time check off); `secret` may be an array while
+you rotate. `webhookSignature(body, secret, t)` makes a header (for tests). Endpoints: `webhooks()`,
+`getWebhook(id)`, `saveWebhook({ id?, url, events, enabled, description })`, `deleteWebhook(id)`,
+`rotateWebhookSecret(id)`, `testWebhook(id)` (a `webhook.ping`), `webhookDeliveries(id)` (every attempt
+with status, error, duration), `redeliver(deliveryId)`.
+
+Moderation (imagepp 0.13+, with `MODERATION=manual` or a preset's `moderation: "manual"`): new uploads
+are `pending` and not delivered until approved. A moderator app needs the `moderate` permission; its
+signed URLs show waiting images:
+
+```js
+const queue = await moderator.moderationQueue({ status: "pending", folder: "ugc" });   // oldest first
+for (const img of queue.images) moderator.signedUrl(img.id, { transformation: "w_400" });  // review screen
+await moderator.approve(id);
+await moderator.reject(id, "not a photo");          // hidden at once, resized copies deleted
+await moderator.moderate([id1, id2], "approve");    // up to 100
+await imagepp.list({ moderation: "rejected" });     // img.moderation = { status, by, at, reason }
+```
+
 Also: `folders()`, `moveFolder()`, `tags()`, `duplicates()`, `trash()`, `emptyTrash()`, `purgeCache()`,
 `cacheStats()`, `presets()` / `savePreset()`, `transforms()` / `saveTransform()`, `me()`, `createApp()`,
 `apps()`, `rotateApp()`, `revokeApp()`, `audit()`, `health()`, and `request(method, path, { query, json })`

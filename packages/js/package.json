@@ -1,6 +1,6 @@
 {
   "name": "@imagepp/js",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Build imagepp image URLs: transformations, srcset, initials avatars. Browser + Node, no dependencies.",
   "license": "MIT",
   "type": "module",

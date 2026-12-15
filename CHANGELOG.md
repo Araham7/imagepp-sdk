@@ -5,6 +5,30 @@ starts at 0.1.0 and works with imagepp server 0.8.0+.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-15
+
+### Added
+- `@imagepp/node` for imagepp 0.13 (Stage 10c):
+  - `verifyWebhook(rawBody, header, secret, { toleranceSec })`: checks `Imagepp-Signature`
+    (`t=<unix>,v1=<hex HMAC-SHA256(secret, "t.body")>`) in constant time, refuses replays outside the
+    tolerance (300 s; `0` = off), accepts several secrets while rotating, returns the parsed event;
+    `WebhookVerificationError`; `webhookSignature()` for tests. Tested against
+    `test-vectors/webhooks.json`, made by the server's own code (`tools/gen-webhook-vectors.cc`).
+  - Webhook admin: `webhooks()`, `getWebhook()`, `saveWebhook()`, `deleteWebhook()`,
+    `rotateWebhookSecret()`, `testWebhook()`, `webhookDeliveries()`, `redeliver()`.
+  - Moderation: `moderationQueue()`, `approve()`, `reject(id, reason)`, `moderate(ids, action, reason)`;
+    `list({ moderation })`; `"moderate"` app permission; preset `moderation: "manual" | "none"`.
+  - Docs with an Express receiver.
+- `@imagepp/js`: `ImageRecord.moderation` docs.
+- `@imagepp/cli`: `imagepp moderation list|approve|reject` and
+  `imagepp webhooks list|add|remove|test|deliveries|redeliver`; `list` marks pending / rejected images;
+  `backup` signs URLs of images that are not approved.
+- Server test (node) for webhooks (signature check, a retry in the delivery log) and moderation
+  (hidden until approved, moderator signed URL, 403 without `moderate`) against imagepp 0.13.
+
+### Changed
+- All packages 0.8.0 (siblings need ^0.8.0). `imagepp --version` reads the package version.
+
 ## [0.7.0] - 2026-12-15
 
 ### Added

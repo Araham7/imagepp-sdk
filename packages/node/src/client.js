@@ -56,6 +56,7 @@ export class ImageppError extends Error {
  * @property {string[]} [anyTags] has at least one of these
  * @property {"jpeg" | "png" | "webp"} [format]
  * @property {"public" | "private"} [access]
+ * @property {"approved" | "pending" | "rejected"} [moderation] imagepp 0.13
  * @property {Record<string, string>} [context] { userId: "42" } (one key)
  * @property {string} [q] id or file name contains
  * @property {string} [hash]
@@ -107,13 +108,14 @@ export class ImageppError extends Error {
  * @property {("jpeg" | "png" | "webp")[]} [allowedFormats]
  * @property {number} [maxBytes]
  * @property {boolean} [unsigned]
+ * @property {"manual" | "none"} [moderation] manual: uploads wait for approval; none: never (imagepp 0.13)
  */
 
 /**
  * @typedef {Object} App
  * @property {string} id
  * @property {string} name
- * @property {("upload" | "read" | "write" | "admin")[]} permissions
+ * @property {("upload" | "read" | "write" | "admin" | "moderate")[]} permissions
  * @property {number} createdAt
  * @property {number} lastUsedAt
  * @property {boolean} active
@@ -132,6 +134,35 @@ export class ImageppError extends Error {
  * @property {boolean} enabled
  * @property {number} createdAt
  * @property {number} updatedAt
+ */
+
+/**
+ * @typedef {Object} Webhook
+ * @property {string} id wh_...
+ * @property {string} url
+ * @property {string[]} events ["*"] = every event
+ * @property {boolean} enabled
+ * @property {string} description
+ * @property {number} createdAt
+ * @property {number} updatedAt
+ * @property {string} [secret] only when created / rotated: whsec_...
+ */
+
+/**
+ * @typedef {Object} WebhookDelivery
+ * @property {number} id
+ * @property {string} webhook
+ * @property {string} eventId
+ * @property {string} type
+ * @property {"pending" | "delivered" | "failed"} status
+ * @property {number} attempts
+ * @property {number} createdAt
+ * @property {number} [nextAttemptAt]
+ * @property {number} [deliveredAt]
+ * @property {number} [lastStatus] HTTP status of the last attempt (0 = no answer)
+ * @property {string} [lastError]
+ * @property {number} [lastDurationMs]
+ * @property {{ at: number, status: number, durationMs: number, error?: string }[]} log
  */
 
 function txText(t) {
@@ -297,6 +328,7 @@ export class Imagepp {
       anyTag: q.anyTags?.join(","),
       format: q.format,
       access: q.access,
+      moderation: q.moderation,
       q: q.q,
       hash: q.hash,
       minWidth: q.minWidth,
@@ -578,6 +610,112 @@ export class Imagepp {
    */
   async deleteWatermark(name) {
     await this.request("DELETE", `/api/v1/watermarks/${encodeURIComponent(name)}`);
+  }
+
+  // ------------------------------------------------------------------ webhooks (admin, imagepp 0.13)
+
+  /**
+   * @returns {Promise<Webhook[]>}
+   */
+  async webhooks() {
+    return (await this.request("GET", "/api/v1/webhooks")).webhooks;
+  }
+  /**
+   * @param {string} id
+   * @returns {Promise<Webhook>}
+   */
+  getWebhook(id) {
+    return this.request("GET", `/api/v1/webhooks/${encodeURIComponent(id)}`);
+  }
+  /**
+   * Create an endpoint (no id) or change one (with id). A new endpoint comes back with its secret,
+   * shown only this once.
+   *   const hook = await imagepp.saveWebhook({ url: "https://example.com/hooks/imagepp", events: ["image.uploaded"] });
+   *   hook.secret  // whsec_...  -> verifyWebhook(rawBody, header, hook.secret)
+   * @param {{ id?: string, url?: string, events?: (import("./webhook.js").WebhookEventType | "*")[], enabled?: boolean, description?: string }} w
+   * @returns {Promise<Webhook>}
+   */
+  saveWebhook(w) {
+    const { id, ...body } = w;
+    if (id) return this.request("PATCH", `/api/v1/webhooks/${encodeURIComponent(id)}`, { json: body });
+    if (!body.url) throw new RangeError("saveWebhook: url is required for a new endpoint");
+    return this.request("POST", "/api/v1/webhooks", { json: body });
+  }
+  /**
+   * @param {string} id
+   * @returns {Promise<void>}
+   */
+  async deleteWebhook(id) {
+    await this.request("DELETE", `/api/v1/webhooks/${encodeURIComponent(id)}`);
+  }
+  /**
+   * A new secret; the old one stops working at once.
+   * @param {string} id
+   * @returns {Promise<Webhook>}
+   */
+  rotateWebhookSecret(id) {
+    return this.request("POST", `/api/v1/webhooks/${encodeURIComponent(id)}/rotate`);
+  }
+  /**
+   * Send a "webhook.ping" event to this endpoint.
+   * @param {string} id
+   * @returns {Promise<{ webhook: string, eventId: string, type: "webhook.ping", status: "queued" }>}
+   */
+  testWebhook(id) {
+    return this.request("POST", `/api/v1/webhooks/${encodeURIComponent(id)}/test`);
+  }
+  /**
+   * The delivery log of one endpoint, newest first, each with its attempts.
+   * @param {string} id
+   * @param {{ limit?: number, offset?: number }} [o={}]
+   * @returns {Promise<{ total: number, count: number, deliveries: WebhookDelivery[] }>}
+   */
+  webhookDeliveries(id, o = {}) {
+    return this.request("GET", `/api/v1/webhooks/${encodeURIComponent(id)}/deliveries`, { query: o });
+  }
+  /**
+   * Send a delivery again now (with a fresh set of retries).
+   * @param {number} deliveryId
+   * @returns {Promise<WebhookDelivery>}
+   */
+  redeliver(deliveryId) {
+    return this.request("POST", `/api/v1/webhooks/deliveries/${encodeURIComponent(String(deliveryId))}/redeliver`);
+  }
+
+  // ------------------------------------------------------------------ moderation (imagepp 0.13)
+
+  /**
+   * Images waiting for a decision (or approved / rejected ones), oldest first.
+   * @param {{ status?: "pending" | "approved" | "rejected", folder?: string, limit?: number, offset?: number }} [o={}]
+   * @returns {Promise<ImageList & { status: string }>}
+   */
+  moderationQueue(o = {}) {
+    return this.request("GET", "/api/v1/moderation", { query: o });
+  }
+  /**
+   * @param {string} id
+   * @returns {Promise<ImageRecord>}
+   */
+  approve(id) {
+    return this.request("POST", `/api/v1/images/${encodeURIComponent(id)}/approve`);
+  }
+  /**
+   * Hide an image (its resized copies are deleted at once).
+   * @param {string} id
+   * @param {string} [reason]
+   * @returns {Promise<ImageRecord>}
+   */
+  reject(id, reason) {
+    return this.request("POST", `/api/v1/images/${encodeURIComponent(id)}/reject`, { json: reason ? { reason } : {} });
+  }
+  /**
+   * @param {string[]} ids 1-100
+   * @param {"approve" | "reject"} action
+   * @param {string} [reason]
+   * @returns {Promise<{ status: string, updated: number, ids: string[], missing: string[] }>}
+   */
+  moderate(ids, action, reason) {
+    return this.request("POST", "/api/v1/moderation/bulk", { json: { ids, action, ...(reason ? { reason } : {}) } });
   }
 
   // ------------------------------------------------------------------ apps, audit, health

@@ -24,6 +24,8 @@
  * @property {string} [hash] sha256 of the stored bytes
  * @property {string} [placeholder] tiny blurred preview, a data: URI
  * @property {number} [deletedAt] set when the image is in the trash
+ * @property {{ status: "approved" | "pending" | "rejected", by?: string, at?: number, reason?: string }} [moderation]
+ *   imagepp 0.13+: pending / rejected images are not delivered (unless signed by a moderate / admin app)
  * @property {number} [purgeAt] trash listing only
  * @property {string[]} [duplicateOf] upload responses
  * @property {boolean} [reused]
