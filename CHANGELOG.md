@@ -5,6 +5,16 @@ starts at 0.1.0 and works with imagepp server 0.8.0+.
 
 ## [Unreleased]
 
+### Added
+- C++ client 0.3.0: `system()`, `stats()`, `usage(days)`, `validateTransform()`, `renameTag()`, `deleteTag()`,
+  `pollEvents(after, wait)` (live events), `replace(id, file, ifVersion)`, `signReplace(id, version)`, and
+  `SearchQuery::thumb` / `moderation`. Tested against a real imagepp 0.17 server (60 checks).
+
+### Changed
+- Publishing to npm uses **Trusted Publishing** (GitHub OIDC, no token to keep or renew). Set it up once
+  per package on npmjs.com (see the top of `.github/workflows/publish.yml`). The `NPM_TOKEN` secret is only
+  used when the new `use_token` box is ticked.
+
 ## [0.9.0] - 2026-12-22
 
 For imagepp server 0.15 (dashboard API) and 0.17 (editing uploaded images). Older servers keep working

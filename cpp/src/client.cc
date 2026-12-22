@@ -250,10 +250,12 @@ Pending<Image> Client::uploadUrl(const std::string &remoteUrl, const UploadOptio
     return postUpload(std::move(mp));
 }
 
-Pending<Image> Client::replace(const std::string &id, const std::string &filePath) const {
+Pending<Image> Client::replace(const std::string &id, const std::string &filePath, int ifVersion) const {
     axios::Multipart mp;
     mp.files.push_back(axios::File{.path = filePath, .field = "file"});
-    return {axios::put(base_ + "/api/v1/images/" + axios::encodeURIComponent(id), std::move(mp), cfg()), imageOf};
+    auto c = cfg();
+    if (ifVersion > 0) c.params.emplace_back("ifVersion", std::to_string(ifVersion));
+    return {axios::put(base_ + "/api/v1/images/" + axios::encodeURIComponent(id), std::move(mp), c), imageOf};
 }
 
 Pending<Image> Client::get(const std::string &id) const {
@@ -275,6 +277,8 @@ Pending<ImageList> Client::list(const SearchQuery &q) const {
     add("hash", q.hash);
     add("sort", q.sort);
     add("order", q.order);
+    add("moderation", q.moderation);
+    add("thumb", q.thumb);
     if (!q.contextKey.empty()) c.params.emplace_back("context." + q.contextKey, q.contextValue);
     if (q.limit) add("limit", std::to_string(q.limit));
     if (q.offset) add("offset", std::to_string(q.offset));
@@ -323,6 +327,39 @@ Pending<Json> Client::purgeCache(const std::string &id) const {
 Pending<Json> Client::me() const { return {axios::get(base_ + "/api/v1/apps/me", cfg()), jsonOf}; }
 Pending<Json> Client::health() const { return {axios::get(base_ + "/health", axios::Config{.timeout = timeoutMs_}), jsonOf}; }
 
+Pending<Json> Client::system() const { return {axios::get(base_ + "/api/v1/system", cfg()), jsonOf}; }
+Pending<Json> Client::stats() const { return {axios::get(base_ + "/api/v1/stats", cfg()), jsonOf}; }
+Pending<Json> Client::usage(int days) const {
+    auto c = cfg();
+    c.params.emplace_back("days", std::to_string(days));
+    return {axios::get(base_ + "/api/v1/stats/usage", c), jsonOf};
+}
+Pending<Json> Client::validateTransform(const std::string &tx) const {
+    return {axios::post(base_ + "/api/v1/transforms/validate", axios::obj("transformation", tx), cfg()), jsonOf};
+}
+Pending<Json> Client::renameTag(const std::string &from, const std::string &to) const {
+    return {axios::post(base_ + "/api/v1/tags/rename", axios::obj("from", from, "to", to), cfg()), jsonOf};
+}
+Pending<Json> Client::deleteTag(const std::string &tag) const {
+    return {axios::del(base_ + "/api/v1/tags/" + axios::encodeURIComponent(tag), cfg()), jsonOf};
+}
+Pending<EventBatch> Client::pollEvents(std::int64_t after, int waitSeconds) const {
+    if (waitSeconds < 0 || waitSeconds > 25) throw std::invalid_argument("imagepp: pollEvents wait must be 0..25 seconds");
+    auto c = cfg();
+    c.params.emplace_back("format", "json");
+    c.params.emplace_back("after", std::to_string(after));
+    c.params.emplace_back("wait", std::to_string(waitSeconds));
+    c.timeout = std::max(timeoutMs_, (waitSeconds + 15) * 1000.0);  // the server holds the answer up to `wait`
+    return {axios::get(base_ + "/api/v1/events", c), [](const axios::Response &r) {
+                EventBatch b;
+                b.lastId = r.data["lastId"].asInt64();
+                b.resync = r.data["resync"].asBool();
+                for (const auto &e : r.data["events"])
+                    b.events.push_back(Event{e["id"].asInt64(), e["at"].asInt64(), e["type"].asString(), e["data"]});
+                return b;
+            }};
+}
+
 Pending<Json> Client::request(const std::string &method, const std::string &p, const Json &body) const {
     axios::Body b;
     if (!body.isNull()) b = body;
@@ -367,6 +404,17 @@ std::map<std::string, std::string> Client::signUpload(const UploadOptions &o) co
     if (appId_.empty() || secret_.empty()) throw Error("Signing needs an app key (appId + secret)", 0);
     auto f = uploadFields(o);
     f["timestamp"] = std::to_string(nowSeconds());
+    f["signature"] = uploadSignature(secret_, f);
+    f["key"] = appId_;
+    return f;
+}
+
+std::map<std::string, std::string> Client::signReplace(const std::string &id, int version) const {
+    if (appId_.empty() || secret_.empty()) throw Error("Signing needs an app key (appId + secret)", 0);
+    if (!isImageId(id)) throw std::invalid_argument("imagepp: \"" + id + "\" is not an image id");
+    if (version < 0) throw std::invalid_argument("imagepp: signReplace version must be 1 or more (0 = any)");
+    std::map<std::string, std::string> f{{"id", id}, {"replace", "true"}, {"timestamp", std::to_string(nowSeconds())}};
+    if (version > 0) f["version"] = std::to_string(version);
     f["signature"] = uploadSignature(secret_, f);
     f["key"] = appId_;
     return f;

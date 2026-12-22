@@ -39,6 +39,27 @@ Layers / watermarks (imagepp 0.9+) are plain transformation text with `/`-separa
 `ip.url(id, "w_800/l_brand-logo,g_south_east,o_60,w_0.2")`; text in `l_text:` is percent-encoded
 (`l_text:arial_30:Hi%20there`) and URLs are encoded for the wire (`imagepp::encodePath`).
 
+Dashboard API and live events (imagepp 0.15+), editing uploaded images (0.17+):
+
+```cpp
+auto s = co_await ip.stats();                      // also system(), usage(days), validateTransform(tx)
+co_await ip.renameTag("old", "new");               // deleteTag("draft")
+co_await ip.bulk(axios::obj("query", axios::obj("folder", "ugc"), "addTags", axios::arr("seen")));
+auto page = co_await ip.list({.folder = std::string("users"), .thumb = "w_160,h_160,c_fill"});  // raw["thumbnailUrl"]
+
+std::int64_t last = (co_await ip.pollEvents(0, 0)).lastId;   // start from now
+for (;;) {
+    auto b = co_await ip.pollEvents(last);                     // waits up to 25 s
+    for (auto &e : b.events) if (e.type == "image.uploaded") { /* e.data["id"] */ }
+    last = b.lastId;
+}
+
+co_await ip.replace(id, "/tmp/edited.jpg", 3);     // only if v3 is still current, else Error status 409
+auto f = ip.signReplace(id, 3);                    // a browser posts these + "file" to uploadEndpoint()
+```
+
 Calls: `upload`, `uploadUrl`, `replace`, `get`, `list`, `update`, `remove`, `restore`, `rename`,
-`setAccess`, `versions`, `bulk`, `folders`, `tags`, `purgeCache`, `me`, `health`, `request(method, path, json)`.
+`setAccess`, `versions`, `bulk`, `folders`, `tags`, `purgeCache`, `me`, `health`, `system`, `stats`, `usage`,
+`validateTransform`, `renameTag`, `deleteTag`, `pollEvents`, `request(method, path, json)`; local: `url`,
+`initialsUrl`, `signedUrl`, `signUpload`, `signReplace`.
 Errors: `imagepp::Error` (`status()`, `body()`). Signatures are tested against the server's own vectors. MIT.

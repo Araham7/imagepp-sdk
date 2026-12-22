@@ -82,7 +82,22 @@ struct SearchQuery {
     std::vector<std::string> tags, anyTags;
     std::string format, access, q, hash, sort, order;
     std::string contextKey, contextValue;
+    std::string moderation;   // "" | "pending" | "approved" | "rejected" (imagepp 0.13)
+    std::string thumb;        // imagepp 0.15: e.g. "w_160,h_160,c_fill" -> raw["thumbnailUrl"] on each image
     int limit = 0, offset = 0;
+};
+
+// one live event (imagepp 0.15): the same names as webhooks ("image.uploaded", "moderation.pending" ...)
+struct Event {
+    std::int64_t id = 0, at = 0;
+    std::string type;
+    Json data;
+};
+
+struct EventBatch {
+    std::vector<Event> events;
+    std::int64_t lastId = 0;  // pass as `after` next time
+    bool resync = false;      // events were missed (server restart / too far behind): reload what you show
 };
 
 struct UrlOptions {
@@ -126,7 +141,8 @@ class Client {
     // ---- images
     Pending<Image> upload(const std::string &filePath, const UploadOptions &o = {}) const;
     Pending<Image> uploadUrl(const std::string &remoteUrl, const UploadOptions &o = {}) const;  // the server downloads it
-    Pending<Image> replace(const std::string &id, const std::string &filePath) const;
+    // ifVersion > 0 (imagepp 0.17): only if that is still the current version, else Error with status 409
+    Pending<Image> replace(const std::string &id, const std::string &filePath, int ifVersion = 0) const;
     Pending<Image> get(const std::string &id) const;
     Pending<ImageList> list(const SearchQuery &q = {}) const;
     Pending<Image> update(const std::string &id, const Json &patch) const;  // {"folder", "tags", "context", "access"}
@@ -135,12 +151,25 @@ class Client {
     Pending<Image> rename(const std::string &id, const std::string &newId) const;
     Pending<Image> setAccess(const std::string &id, const std::string &access) const;
     Pending<Json> versions(const std::string &id) const;
-    Pending<Json> bulk(const Json &body) const;  // {"ids": [...], "folder", "addTags", "removeTags", "access"}
+    // {"ids": [...]} or (imagepp 0.15) {"query": {"folder", "tag": [...], ...}}, plus "folder", "addTags",
+    // "removeTags", "access", "delete": true, "dryRun": true
+    Pending<Json> bulk(const Json &body) const;
     Pending<Json> folders() const;
     Pending<Json> tags() const;
     Pending<Json> purgeCache(const std::string &id = "") const;
     Pending<Json> me() const;
     Pending<Json> health() const;
+
+    // ---- dashboard API (imagepp 0.15)
+    Pending<Json> system() const;                  // version, features, limits
+    Pending<Json> stats() const;                   // images, bytes, formats, pending, trash, uploads per day
+    Pending<Json> usage(int days = 30) const;      // per day and per key (admin)
+    Pending<Json> validateTransform(const std::string &transformation) const;  // {ok, canonical, errors}
+    Pending<Json> renameTag(const std::string &from, const std::string &to) const;
+    Pending<Json> deleteTag(const std::string &tag) const;
+    // live events after `after` (0 = from the oldest kept); waits up to `waitSeconds` (0..25) for the first.
+    // Loop: auto b = co_await ip.pollEvents(last); for (auto &e : b.events) ...; last = b.lastId;
+    Pending<EventBatch> pollEvents(std::int64_t after = 0, int waitSeconds = 25) const;
     // anything else: request("GET", "/api/v1/audit")
     Pending<Json> request(const std::string &method, const std::string &path, const Json &body = Json()) const;
 
@@ -151,6 +180,9 @@ class Client {
     // fields for a browser to post with "file" to uploadEndpoint(): every option is signed
     std::map<std::string, std::string> signUpload(const UploadOptions &o = {}) const;
     std::string uploadEndpoint() const { return base_ + "/api/v1/upload"; }
+    // fields for a browser to save an edit as the next version of `id` (imagepp 0.17; the app needs
+    // upload + write). version > 0: refused (409) if someone saved another version meanwhile.
+    std::map<std::string, std::string> signReplace(const std::string &id, int version = 0) const;
 
   private:
     axios::Pairs authHeaders() const;

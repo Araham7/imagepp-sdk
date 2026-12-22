@@ -1,5 +1,8 @@
 # Publishes the JS packages to npm. Run it from GitHub: Actions → "Publish to npm" → Run workflow.
-# Needs the repository secret NPM_TOKEN (npm granular access token, read and write, @imagepp scope).
+# Login: npm Trusted Publishing (OIDC) - no token. Once per package on npmjs.com: Settings → Trusted
+# Publisher → GitHub Actions, user Araham7, repository imagepp-sdk, workflow publish.yml (no environment).
+# Fallback: tick "use_token" to log in with the repository secret NPM_TOKEN instead (an npm granular
+# access token; npm stops direct publishing with bypass-2FA tokens around early 2027).
 # Already-published versions are skipped, so running it again is safe.
 # An older version: set "ref" to its commit (e.g. 7d78e81 for 0.3.0) and "npm_tag" to something other than
 # latest (e.g. previous; npm refuses tags that look like versions, such as v0.3), so `npm install` keeps giving the newest version.
@@ -20,10 +23,14 @@ on:
         description: "npm dist-tag (latest for the newest version, e.g. previous for an older one; not v0.3)"
         type: string
         default: latest
+      use_token:
+        description: "Log in with the NPM_TOKEN secret instead of Trusted Publishing"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
-  id-token: write # npm provenance
+  id-token: write # Trusted Publishing (OIDC login) + provenance
 
 jobs:
   publish:
@@ -36,16 +43,23 @@ jobs:
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
+      - name: npm with Trusted Publishing support (11.5.1 or newer)
+        run: |
+          npm install -g npm@11
+          npm --version
       - run: npm install
       - run: npm test
       - name: "Publish (js first, the others depend on it)"
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          # empty unless use_token: then npm logs in through GitHub's OIDC token (Trusted Publishing)
+          NODE_AUTH_TOKEN: ${{ inputs.use_token && secrets.NPM_TOKEN || '' }}
+          USE_TOKEN: ${{ inputs.use_token }}
           DRY: ${{ inputs.dry_run }}
           NPM_TAG: ${{ inputs.npm_tag }}
         run: |
           set -e
-          if [ -z "$NODE_AUTH_TOKEN" ]; then echo "::error::Secret NPM_TOKEN is missing"; exit 1; fi
+          if [ "$USE_TOKEN" = "true" ] && [ -z "$NODE_AUTH_TOKEN" ]; then echo "::error::use_token is ticked but the secret NPM_TOKEN is missing"; exit 1; fi
+          if [ "$USE_TOKEN" != "true" ]; then echo "Login: npm Trusted Publishing (OIDC). If publish says 404 / not authorized, add the trusted publisher on npmjs.com (see the top of this file)."; fi
           case "$NPM_TAG" in ''|*[!A-Za-z0-9._-]*) echo "::error::npm_tag must be letters, digits, . _ -"; exit 1;; esac
           for pkg in js node react cli; do
             name=$(node -p "require('./packages/$pkg/package.json').name")

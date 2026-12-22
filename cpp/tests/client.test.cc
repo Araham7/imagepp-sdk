@@ -107,6 +107,37 @@ int main() {
         check(again.reused, "duplicate reused");
         check(statusOf([&] { a.request("DELETE", "/api/v1/trash").get(); }) == 403, "no admin -> 403");
         check(a.me().get()["name"].asString() == "cpp-test", "me");
+
+        // ---- imagepp 0.15 dashboard API
+        check(s.system().get()["name"].asString() == "imagepp", "system");
+        check(s.stats().get()["images"].asInt64() >= 1, "stats");
+        auto t = a.upload(std::string(fixtures) + "/photo.png", {.folder = "cpp15", .tags = {"old-tag"}}).get();
+        auto th = a.list({.folder = std::string("cpp15"), .thumb = "w_32,h_32,c_fill"}).get();
+        check(th.total == 1 && th.images[0].raw["thumbnailUrl"].asString().find("w_32,h_32,c_fill") != std::string::npos, "list thumb");
+        check(a.renameTag("old-tag", "new-tag").get()["changed"].asInt() == 1 && a.get(t.id).get().tags[0] == "new-tag", "renameTag");
+        check(a.deleteTag("new-tag").get()["changed"].asInt() == 1, "deleteTag");
+        auto dry = a.bulk(axios::obj("query", axios::obj("folder", "cpp15"), "dryRun", true)).get();
+        check(dry["matched"].asInt() == 1, "bulk by query (dry run)");
+        check(a.validateTransform("w_10,c_fill").get()["ok"].asBool() && !a.validateTransform("w_abc").get()["ok"].asBool(), "validateTransform");
+        check(s.usage(3).get()["perDay"].size() == 3, "usage (admin)");
+        check(statusOf([&] { a.usage().get(); }) == 403, "usage needs admin");
+        auto first = s.pollEvents(0, 0).get();
+        a.upload(std::string(fixtures) + "/photo.jpg", {.folder = "cpp-ev"}).get();
+        auto ev = s.pollEvents(first.lastId, 5).get();
+        bool seen = false;
+        for (const auto &e : ev.events) seen = seen || (e.type == "image.uploaded" && e.data["folder"].asString() == "cpp-ev");
+        check(seen && ev.lastId > first.lastId, "pollEvents sees a new upload");
+
+        // ---- imagepp 0.17: ifVersion and signed replace
+        check(a.replace(t.id, std::string(fixtures) + "/photo.jpg", 1).get().version == 2, "replace ifVersion=1 -> v2");
+        check(statusOf([&] { a.replace(t.id, std::string(fixtures) + "/photo.jpg", 1).get(); }) == 409, "stale ifVersion -> 409");
+        auto f = a.signReplace(t.id, 2);
+        axios::Multipart mp;
+        for (const auto &[k, v] : f) mp.fields.emplace_back(k, v);
+        mp.files.push_back(axios::File{.path = std::string(fixtures) + "/photo.png", .field = "file"});
+        auto r = axios::post(a.uploadEndpoint(), std::move(mp), {.validateStatus = [](int) { return true; }}).get();
+        check(r.status == 200 && r.data["version"].asInt() == 3 && r.data["id"].asString() == t.id, "signed replace -> v3");
+        check(f.count("replace") && f.at("replace") == "true" && f.at("version") == "2", "signReplace fields");
     } else {
         std::printf("(server tests skipped: set IMAGEPP_TEST_URL and IMAGEPP_FIXTURES)\n");
     }
