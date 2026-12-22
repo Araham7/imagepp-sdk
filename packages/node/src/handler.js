@@ -11,6 +11,14 @@
  *     upload: (req) => ({ folder: `users/${req.user.id}`, tags: ["web"] }),   // what they may upload
  *   }));
  *
+ * Editing an image that is already uploaded (<ImageEditor> in @imagepp/react, imagepp 0.17): the browser
+ * sends { replace: { id, version } }. It is refused (403) unless you say who may edit which image:
+ *
+ *   signUploadHandler(imagepp, {
+ *     authorize: (req) => Boolean(req.user),
+ *     replace: async (req, { id }) => (await db.photoOwner(id)) === req.user.id,
+ *   })
+ *
  * Works with Express, Fastify-style (res.status().json()) and plain Node http servers.
  */
 
@@ -21,9 +29,11 @@
  *   folder, tags, id, access ... for this upload (signed: the browser cannot change them)
  * @property {number} [ttlSeconds] how long the signature is good for, default 600
  * @property {number} [maxBytes] refuse to sign bigger files (the browser says how big)
+ * @property {(req: any, target: { id: string, version?: number }) => boolean | Promise<boolean>} [replace]
+ *   may this request save a new version of that image? Without it every replace is refused (403)
  */
 
-/** @typedef {{ name?: string, size?: number, type?: string, width?: number, height?: number }} FileInfo */
+/** @typedef {{ name?: string, size?: number, type?: string, width?: number, height?: number, replace?: { id: string, version?: number } }} FileInfo */
 
 function send(res, status, body) {
   if (typeof res.status === "function" && typeof res.json === "function") {
@@ -72,6 +82,18 @@ export function signUploadHandler(imagepp, options = {}) {
       }
       if (options.maxBytes && Number(file?.size) > options.maxBytes)
         return send(res, 413, { error: `The file is too big (max ${options.maxBytes} bytes)` });
+      if (file?.replace !== undefined && file?.replace !== null) {
+        const t = file.replace;
+        if (typeof t !== "object" || typeof t.id !== "string") return send(res, 400, { error: "replace: { id, version }" });
+        const target = { id: t.id, version: t.version === undefined ? undefined : Number(t.version) };
+        if (!options.replace || !(await options.replace(req, target)))
+          return send(res, 403, { error: "You may not edit this image" });
+        try {
+          return send(res, 200, imagepp.signReplace(target.id, { version: target.version }, ttl));
+        } catch (e) {
+          return send(res, 400, { error: e.message });
+        }
+      }
       const o = typeof options.upload === "function" ? await options.upload(req, file ?? {}) : (options.upload ?? {});
       send(res, 200, imagepp.signUpload(o ?? {}, ttl));
     } catch (e) {

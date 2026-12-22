@@ -154,6 +154,44 @@ Without React: `applyEdits(canvas, ops)`, `editedCanvas(source, w, h, ops)` and
 permission / limit / label props, `downscale` (default 1024 × 1024). The crop is always a circle; pass
 `editor` to offer the edit tools too (off by default).
 
+### Edit an image that is already uploaded: `<ImageEditor>` (imagepp 0.17)
+
+Opens an image from imagepp in the same crop / edit dialog and saves the result as its **next
+version**: same id, same URLs, folder, tags and access; the old version stays in its history.
+
+```jsx
+{editing && (
+  <ImageEditor id={photo.id} version={photo.version} signUrl="/api/imagepp/sign"
+               onSave={(img) => { setPhoto(img); setEditing(false); }}
+               onError={(e) => e.status === 409 && alert("Someone saved a newer version")}
+               onCancel={() => setEditing(false)} />
+)}
+```
+
+- Your sign route must allow it: `signUploadHandler(imagepp, { replace: (req, { id }) => mayEdit(req.user, id) })`
+  (`@imagepp/node` 0.9); the app needs `upload` + `write`.
+- With `version`, a save over a newer version is refused (409) and the dialog says so; nothing is lost.
+- The browser downloads the image: your site must be in the server's `CLIENT_URL`, or pass `src` (for
+  a private image, a signed URL from your server).
+- Props: `crop` (default on, `{ aspects }`), `editor` (default on, `{ tools, colors }`), `output`
+  (`{ maxWidth, maxHeight, type, quality }`), `labels` (`editorLoading`, `editorSaving`, `editorSave`,
+  `editorSaveWhole`, `editorConflict`, `editorLoadFailed`), `unstyled`.
+- Nothing changed + Save: `onCancel({ unchanged: true })`, no new version.
+
+## PDFs and animations page by page: `<PdfPreview>`
+
+```jsx
+<PdfPreview id={doc.id} pages={doc.pages} width={720} title={doc.originalName} />
+```
+
+Each page is a small image rendered by the server (`/img/w_720,c_scale,pg_3,f_auto/<id>`, 2x for sharp
+screens), so the browser loads no PDF viewer. A strip of page thumbnails, Previous / Next, `←` `→`
+`Home` `End` keys, the next page is fetched ahead. Works for animated GIF / WebP frames too.
+Props: `page` + `onPageChange` (controlled) or `initialPage`, `thumbnails` (default: with 2+ pages),
+`thumbWidth` (72), `format`, `labels` (`previous`, `next`, `page`, `of`, `pages`), and `url(id,
+transformation)` to build the URLs yourself: for a private file, sign them on your server
+(`pdfPageTransformation(page, width, { dpr })` gives the transformation).
+
 **Accessibility**: the drop zone is a button (Enter / Space opens the file chooser), the cropper is a
 modal dialog that keeps focus inside and gives it back, every control has a label, progress bars are
 `role="progressbar"`, and finished / failed uploads are announced in a live region.

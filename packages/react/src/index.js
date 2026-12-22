@@ -6,12 +6,16 @@
  *     <Image id={img.id} width={600} height={400} widths={[320, 640, 960]} placeholder={img.placeholder} alt="Holiday" />
  *     <Avatar id={user.avatarId} name={user.name} size={48} />
  *     <UploadWidget signUrl="/api/imagepp/sign" crop maxBytes="5mb" onUpload={(img) => save(img.id)} />
+ *     <ImageEditor id={photo.id} version={photo.version} signUrl="/api/imagepp/sign" onSave={(img) => ...} />
+ *     <PdfPreview id={doc.id} pages={doc.pages} width={720} />
  *     <AvatarUploader id={user.avatarId} name={user.name} signUrl="/api/imagepp/sign" />
  *   </ImageppProvider>
  *
  * The upload engine without React: import from "@imagepp/react/upload".
  */
 export { ImageppContext, ImageppProvider, useImageppUrl, Image, Avatar } from "./image.js";
+export { ImageEditor } from "./editor.js";
+export { PdfPreview, pdfPageTransformation } from "./pdf.js";
 export { UploadWidget, AvatarUploader, Cropper, useImageppUpload } from "./widget.js";
 export * from "./upload.js";
 export * from "./crop.js";

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { AvatarUploader, Image, ImageppProvider, UploadWidget } from "@imagepp/react";
+import { AvatarUploader, Image, ImageEditor, ImageppProvider, PdfPreview, UploadWidget } from "@imagepp/react";
 
 // Hindi labels: every text of the widget can be replaced
 const hindi = {
@@ -56,6 +56,7 @@ function App({ baseUrl }) {
   const [lang, setLang] = useState("en");
   const [avatar, setAvatar] = useState(null);
   const [images, setImages] = useState([]);
+  const [editing, setEditing] = useState(null); // the image being edited (a new version on save)
   const labels = lang === "hi" ? hindi : undefined;
   const remember = (img) => {
     window.__uploads = [...(window.__uploads ?? []), img];
@@ -133,15 +134,39 @@ function App({ baseUrl }) {
             <h2 id="up-h">Uploaded ({images.length})</h2>
             <div className="grid">
               {images.map((img) => (
-                <figure key={img.id} data-id={img.id}>
-                  <Image id={img.id} width={300} height={225} crop="fit" alt={img.originalName} />
+                <figure key={img.id} data-id={img.id} className={img.format === "pdf" ? "pdf" : undefined}>
+                  {img.format === "pdf" ? (
+                    <PdfPreview id={img.id} pages={img.pages} width={300} thumbWidth={48} title={img.originalName} />
+                  ) : (
+                    <Image id={img.id} width={300} height={225} crop="fit" version={img.version} alt={img.originalName} />
+                  )}
                   <figcaption>
-                    {img.width} × {img.height} · {img.folder || "/"}
+                    {img.width} × {img.height} · {img.folder || "/"} · v{img.version}
+                    {img.format !== "pdf" && !img.animated && (
+                      <button type="button" className="edit" onClick={() => setEditing(img)}>
+                        Edit
+                      </button>
+                    )}
                   </figcaption>
                 </figure>
               ))}
             </div>
           </section>
+        )}
+        {editing && (
+          <ImageEditor
+            id={editing.id}
+            version={editing.version}
+            signUrl="/api/sign"
+            labels={labels}
+            onSave={(img) => {
+              window.__edits = [...(window.__edits ?? []), img];
+              setImages((list) => list.map((i) => (i.id === img.id ? { ...img, kind: i.kind } : i)));
+              setEditing(null);
+            }}
+            onError={(e) => (window.__editErrors = [...(window.__editErrors ?? []), { status: e.status, message: e.message }])}
+            onCancel={() => setEditing(null)}
+          />
         )}
       </main>
     </ImageppProvider>

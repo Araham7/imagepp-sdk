@@ -93,3 +93,31 @@ test("upload a folder, list, tag, move, delete, restore, backup", { skip }, () =
   assert.equal(JSON.parse(readFileSync(join(b, "metadata.json"), "utf8")).images.length, list.total);
   assert.match(run(["backup", b]).out, /0 downloaded/);
 });
+
+test("system, stats, usage, tags rename/delete, bulk by filters, validate, events (imagepp 0.15)", { skip }, async () => {
+  assert.match(run(["system"]).out, /^imagepp \d+\.\d+\.\d+/);
+  assert.equal(run(["upload", join(FIX, "photo.png"), "--folder", "cli15", "--tags", "a1,b1"]).code, 0);
+  assert.equal(run(["upload", join(FIX, "photo.jpg"), "--folder", "cli15", "--tags", "a1"]).code, 0);
+  assert.match(run(["stats"]).out, /^images\s+\d+/);
+  assert.match(run(["tags", "rename", "a1", "a2"]).out, /on 2 image/);
+  assert.match(run(["tags", "delete", "b1"]).out, /from 1 image/);
+  assert.match(run(["bulk", "--folder", "cli15", "--dry-run"]).out, /2 image\(s\) match/);
+  assert.match(run(["bulk", "--folder", "cli15", "--add", "z", "--move-to", "cli16"]).out, /2 of 2 updated/);
+  assert.equal(run(["bulk", "--add", "z"]).code, 2, "bulk needs a filter");
+  assert.match(run(["validate", "w_100,c_fill"]).out, /^ok: /);
+  const bad = run(["validate", "w_abc"]);
+  assert.equal(bad.code, 1);
+  assert.match(bad.out, /^invalid: /);
+  assert.match(run(["usage", "--days", "3"]).out, /uploads/);
+  // events: start listening, upload, the line arrives
+  const child = spawn(process.execPath, [CLI, "events", "--json", "--types", "image.uploaded"], {
+    env: { ...process.env, ...env },
+  });
+  let text = "";
+  child.stdout.on("data", (d) => (text += d));
+  await new Promise((r) => setTimeout(r, 1200));
+  assert.equal(run(["upload", join(FIX, "photo.png"), "--folder", "cli17"]).code, 0);
+  for (let i = 0; i < 50 && !text.includes("image.uploaded"); i++) await new Promise((r) => setTimeout(r, 100));
+  child.kill("SIGINT");
+  assert.match(text, /"type":"image.uploaded"/);
+});

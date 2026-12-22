@@ -1,7 +1,15 @@
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 
-import { deliveryPath, encodePath, imageUrl, initialsUrl, layer } from "@imagepp/js";
+import {
+  deliveryPath,
+  encodePath,
+  imageUrl,
+  initialsUrl,
+  isImageId,
+  layer,
+  transformation as transformationText,
+} from "@imagepp/js";
 
 import { resolveConfig } from "./config.js";
 import { uploadSignature, urlToken } from "./sign.js";
@@ -72,6 +80,20 @@ export class ImageppError extends Error {
  * @property {"asc" | "desc"} [order]
  * @property {number} [limit]
  * @property {number} [offset]
+ * @property {string} [thumb] imagepp 0.15: a transformation ("w_320,h_320,c_fill"); every image gets a thumbnailUrl (signed when it must be)
+ */
+
+/**
+ * Filters for bulk changes (imagepp 0.15).
+ * @typedef {Object} BulkQuery
+ * @property {string} [folder]
+ * @property {boolean} [recursive]
+ * @property {string[]} [tag] has all of these
+ * @property {string[]} [anyTag] has at least one of these
+ * @property {string} [format]
+ * @property {"public" | "private"} [access]
+ * @property {"approved" | "pending" | "rejected"} [moderation]
+ * @property {string} [q]
  */
 
 /**
@@ -206,7 +228,8 @@ export class Imagepp {
    * Any API call: imagepp.request("GET", "/api/v1/images", { query: { limit: 5 } })
    * @param {string} method
    * @param {string} path
-   * @param {{ query?: Record<string, string | number | boolean | undefined>, json?: unknown, form?: FormData, auth?: boolean }} [o={}]
+   * @param {{ query?: Record<string, string | number | boolean | undefined>, json?: unknown, form?: FormData, auth?: boolean,
+   *   signal?: AbortSignal, timeoutMs?: number }} [o={}]
    * @returns {Promise<T>}
    */
   async request(method, path, o = {}) {
@@ -221,18 +244,24 @@ export class Imagepp {
       body = o.form;
     }
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), this.config.timeoutMs);
+    const timeoutMs = o.timeoutMs ?? this.config.timeoutMs;
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    const stop = () => ctrl.abort();
+    o.signal?.addEventListener("abort", stop, { once: true });
     let res;
     try {
+      if (o.signal?.aborted) ctrl.abort();
       res = await this.config.fetch(url, { method, headers, body, signal: ctrl.signal });
     } catch (e) {
       const err = e;
+      if (o.signal?.aborted) throw new ImageppError("imagepp: aborted", 0);
       throw new ImageppError(
-        err.name === "AbortError" ? `imagepp: timed out after ${this.config.timeoutMs} ms` : `imagepp: ${err.message}`,
+        err.name === "AbortError" ? `imagepp: timed out after ${timeoutMs} ms` : `imagepp: ${err.message}`,
         0,
       );
     } finally {
       clearTimeout(timer);
+      o.signal?.removeEventListener("abort", stop);
     }
     if (res.status === 204) return undefined;
     const text = await res.text();
@@ -297,14 +326,19 @@ export class Imagepp {
    * New version of an image (the old one stays in its history).
    * @param {string} id
    * @param {Exclude<UploadInput, string> | string} input
-   * @param {string} [filename]
+   * @param {string | { filename?: string, ifVersion?: number }} [filename] or options; ifVersion: only if
+   *   that is still the current version (imagepp 0.17, else 409)
    * @returns {Promise<ImageRecord>}
    */
   async replace(id, input, filename) {
-    const { blob, name } = await this.toBlob(input, filename);
+    const o = typeof filename === "object" && filename ? filename : { filename };
+    const { blob, name } = await this.toBlob(input, o.filename);
     const form = new FormData();
     form.append("file", blob, name);
-    return this.request("PUT", `/api/v1/images/${encodeURIComponent(id)}`, { form });
+    return this.request("PUT", `/api/v1/images/${encodeURIComponent(id)}`, {
+      form,
+      query: { ifVersion: o.ifVersion }, // imagepp 0.17: 409 if someone saved another version in between
+    });
   }
 
   /**
@@ -343,6 +377,7 @@ export class Imagepp {
       order: q.order,
       limit: q.limit,
       offset: q.offset,
+      thumb: q.thumb,
     };
     const ctx = Object.entries(q.context ?? {});
     if (ctx.length > 1) throw new RangeError("search: one context key at a time");
@@ -382,10 +417,14 @@ export class Imagepp {
   }
 
   /**
-   * @param {{ ids: string[], folder?: string, addTags?: string[], removeTags?: string[], access?: "public" | "private" }} o
-   * @returns {Promise<{ updated: number, missing: string[] }>}
+   * Change many images at once: up to 100 by `ids`, or (imagepp 0.15) up to 1000 matching a `query`.
+   * `dryRun` only counts; `delete` moves them to the trash.
+   * @param {{ ids?: string[], query?: BulkQuery, folder?: string, addTags?: string[], removeTags?: string[],
+   *   access?: "public" | "private", delete?: boolean, dryRun?: boolean }} o
+   * @returns {Promise<{ updated?: number, deleted?: number, matched?: number, missing?: string[], ids?: string[], dryRun?: boolean }>}
    */
   bulk(o) {
+    if (!o || Boolean(o.ids) === Boolean(o.query)) throw new TypeError("bulk: give either ids or query");
     return this.request("POST", "/api/v1/images/bulk", { json: o });
   }
 
@@ -499,6 +538,23 @@ export class Imagepp {
    */
   async tags() {
     return (await this.request("GET", "/api/v1/tags")).tags;
+  }
+  /**
+   * Rename a tag on every image (merges into `to` if it exists). imagepp 0.15
+   * @param {string} from
+   * @param {string} to
+   * @returns {Promise<{ from: string, to: string, changed: number }>}
+   */
+  renameTag(from, to) {
+    return this.request("POST", "/api/v1/tags/rename", { json: { from, to } });
+  }
+  /**
+   * Remove a tag from every image. imagepp 0.15
+   * @param {string} tag
+   * @returns {Promise<{ tag: string, changed: number }>}
+   */
+  deleteTag(tag) {
+    return this.request("DELETE", `/api/v1/tags/${encodeURIComponent(tag)}`);
   }
 
   // ------------------------------------------------------------------ cache
@@ -769,6 +825,81 @@ export class Imagepp {
   audit(o = {}) {
     return this.request("GET", "/api/v1/audit", { query: o });
   }
+
+  // ------------------------------------------------------------------ server, numbers, live events (imagepp 0.15)
+
+  /**
+   * What the server can do: version, features, limits, moderation mode. No secrets.
+   * @returns {Promise<Record<string, any>>}
+   */
+  system() {
+    return this.request("GET", "/api/v1/system");
+  }
+  /**
+   * Library numbers: images, bytes, by format, pending, trash, versions, uploads per day (30 days), cache.
+   * @returns {Promise<Record<string, any>>}
+   */
+  stats() {
+    return this.request("GET", "/api/v1/stats");
+  }
+  /**
+   * API calls, uploads, deliveries, renders and bytes served per day and per key (admin).
+   * @param {number} [days=30] 1-366
+   * @returns {Promise<{ days: number, from: string, to: string, total: Record<string, number>, perDay: Record<string, any>[], perActor: Record<string, any>[] }>}
+   */
+  usage(days = 30) {
+    return this.request("GET", "/api/v1/stats/usage", { query: { days } });
+  }
+  /**
+   * Is a transformation valid? Nothing is rendered.
+   * @param {string | TransformOptions} t
+   * @returns {Promise<{ ok: boolean, transformation: string, canonical?: string, errors: { message: string }[] }>}
+   */
+  validateTransform(t) {
+    const transformation = typeof t === "string" ? t : transformationText(t);
+    return this.request("POST", "/api/v1/transforms/validate", { json: { transformation } });
+  }
+  /**
+   * New events once: those after `after` (waits up to `wait` seconds for the first one).
+   * @param {{ after?: number, wait?: number, signal?: AbortSignal }} [o={}]
+   * @returns {Promise<{ events: { id: number, type: string, data: Record<string, any>, at: number }[], lastId: number, resync: boolean }>}
+   */
+  pollEvents(o = {}) {
+    return this.request("GET", "/api/v1/events", {
+      query: { format: "json", after: o.after, wait: o.wait ?? 25 },
+      signal: o.signal,
+      timeoutMs: ((o.wait ?? 25) + 15) * 1000,
+    });
+  }
+  /**
+   * Live events, forever (or until `signal` aborts): the same names as webhooks
+   * (image.uploaded, moderation.pending, webhook.failed, ...). Starts from now unless `after` is given.
+   *
+   *   for await (const e of imagepp.events()) console.log(e.type, e.data.id);
+   *
+   * @param {{ after?: number, types?: string[], signal?: AbortSignal }} [o={}]
+   * @returns {AsyncGenerator<{ id: number, type: string, data: Record<string, any>, at: number }>}
+   */
+  async *events(o = {}) {
+    let after = o.after ?? (await this.pollEvents({ wait: 0, signal: o.signal })).lastId;
+    let pause = 1000;
+    while (!o.signal?.aborted) {
+      let r;
+      try {
+        r = await this.pollEvents({ after, wait: 25, signal: o.signal });
+        pause = 1000;
+      } catch (e) {
+        if (o.signal?.aborted) return;
+        if (e instanceof ImageppError && (e.status === 401 || e.status === 403 || e.status === 400)) throw e;
+        await new Promise((res) => setTimeout(res, pause)); // network or 503: back off, up to 30 s
+        pause = Math.min(pause * 2, 30000);
+        continue;
+      }
+      if (r.resync) yield { id: r.lastId, type: "resync", data: {}, at: Math.floor(Date.now() / 1000) };
+      for (const e of r.events) if (!o.types || o.types.includes(e.type)) yield e;
+      after = r.lastId;
+    }
+  }
   /**
    * @returns {Promise<Record<string, unknown>>}
    */
@@ -823,8 +954,32 @@ export class Imagepp {
    * @returns {SignedUpload}
    */
   signUpload(o = {}, ttlSeconds = 3600) {
+    if (o.replace) throw new TypeError("signUpload: use signReplace(id, { version }) to sign a new version");
     const { appId, secret } = this.needSecret();
     const fields = { ...this.uploadFields(o), timestamp: String(now()) };
+    fields.signature = uploadSignature(secret, fields);
+    fields.key = appId;
+    return { uploadUrl: `${this.config.baseUrl}/api/v1/upload`, fields, expiresAt: now() + ttlSeconds };
+  }
+
+  /**
+   * Fields for a browser to save an edit of an image that is already uploaded, as its new version
+   * (imagepp 0.17; the app needs "upload" and "write"). The id, folder, tags and access stay.
+   * With `version` (the version the user opened) the save is refused (409) when someone saved another
+   * version in between, instead of quietly overwriting their work.
+   * Decide on your server who may edit which image: the browser can only save the image you sign.
+   * @param {string} id
+   * @param {{ version?: number }} [o={}]
+   * @param {number} [ttlSeconds=600]
+   * @returns {SignedUpload}
+   */
+  signReplace(id, o = {}, ttlSeconds = 600) {
+    if (!isImageId(id)) throw new RangeError(`signReplace: "${id}" is not an image id`);
+    if (o.version !== undefined && (!Number.isInteger(o.version) || o.version < 1))
+      throw new RangeError("signReplace: version must be 1 or more");
+    const { appId, secret } = this.needSecret();
+    const fields = { id, replace: "true", timestamp: String(now()) };
+    if (o.version !== undefined) fields.version = String(o.version);
     fields.signature = uploadSignature(secret, fields);
     fields.key = appId;
     return { uploadUrl: `${this.config.baseUrl}/api/v1/upload`, fields, expiresAt: now() + ttlSeconds };

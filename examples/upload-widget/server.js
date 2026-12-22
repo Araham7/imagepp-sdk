@@ -22,6 +22,14 @@ const sign = signUploadHandler(imagepp, {
     if (kind === "files") return { folder: "examples/files" };
     return { folder: "examples/gallery", tags: ["gallery"] };
   },
+  // <ImageEditor>: who may save a new version of which image. Real app: is it this user's photo?
+  replace: async (req, { id }) => {
+    try {
+      return (await imagepp.get(id)).folder.startsWith("examples/");
+    } catch {
+      return false;
+    }
+  },
 });
 
 const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" };

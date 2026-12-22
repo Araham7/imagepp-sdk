@@ -81,6 +81,13 @@ export const defaultLabels = {
   // editor
   cropAndEditTitle: "Crop and edit the photo",
   editTitle: "Edit the photo",
+  // <ImageEditor> (an image that is already uploaded)
+  editorLoading: "Opening the image...",
+  editorLoadFailed: "Could not open the image",
+  editorSaving: "Saving",
+  editorSave: "Save",
+  editorSaveWhole: "Save without cropping",
+  editorConflict: "Someone saved a newer version of this image. Reopen it to edit the latest one.",
   cropTab: "Crop",
   editTab: "Edit",
   tools: "Tools",

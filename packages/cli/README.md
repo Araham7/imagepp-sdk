@@ -27,6 +27,14 @@ imagepp moderation reject <id>... --reason "not a photo"
 imagepp webhooks list
 imagepp webhooks add https://api.example.com/hooks/imagepp --events image.uploaded,image.deleted   # prints the secret once
 imagepp webhooks test <id> · imagepp webhooks deliveries <id> · imagepp webhooks redeliver <n> · imagepp webhooks remove <id>
+
+# imagepp 0.15+
+imagepp system · imagepp stats · imagepp usage --days 7
+imagepp events --types image.uploaded,moderation.pending          # live, until Ctrl-C (--json: one event per line)
+imagepp tags rename old-name new-name · imagepp tags delete draft
+imagepp bulk --folder ugc --tag old --dry-run                    # how many match
+imagepp bulk --folder ugc --tag old --move-to archive --add archived   # or --delete, --set-access private
+imagepp validate "w_400,h_300,c_fill"                            # exit 1 if invalid
 ```
 
 `--json` prints raw JSON, `--url imagepp://…` instead of the environment variable. Exit codes: 0 ok,

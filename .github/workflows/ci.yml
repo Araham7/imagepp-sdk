@@ -70,7 +70,7 @@ jobs:
           (cd $D && PORT=4778 ALLOW_PDF=true API_KEY=$K MASTER_SECRET=$(openssl rand -hex 32) CLIENT_URL='*' STORAGE_ROOT=$D/s DB_PATH=$D/db TMP_DIR=$D/t /tmp/imagepp/build/imagepp > $D/server.log 2>&1 &)
           for i in $(seq 1 30); do curl -fs localhost:4778/health > /dev/null && break; sleep 0.5; done
           APP=$(curl -fs -H "Authorization: Bearer $K" -H 'Content-Type: application/json' \
-                -d '{"name":"widget-e2e","permissions":["upload","read"]}' localhost:4778/api/v1/apps \
+                -d '{"name":"widget-e2e","permissions":["upload","read","write"]}' localhost:4778/api/v1/apps \
                 | python3 -c "import sys,json;print(json.load(sys.stdin)['connectionString'].replace('localhost','127.0.0.1'))")
           pip install --quiet pillow
           cd examples/upload-widget

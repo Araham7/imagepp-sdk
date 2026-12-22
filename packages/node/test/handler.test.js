@@ -81,3 +81,36 @@ test("plain Node http server (no Express)", async () => {
     server.close();
   }
 });
+
+test("replace (imagepp 0.17): refused unless options.replace allows that image", async () => {
+  const plain = signUploadHandler(imagepp, { authorize: () => true });
+  const r1 = expressRes();
+  await plain({ method: "POST", body: { name: "a.png", replace: { id: "photo1", version: 2 } } }, r1);
+  assert.equal(r1.code, 403, "no replace option: every replace refused");
+
+  const seen = [];
+  const h = signUploadHandler(imagepp, {
+    authorize: () => true,
+    upload: () => ({ folder: "never-used-for-replace" }),
+    replace: (req, t) => (seen.push(t), t.id === "photo1"),
+  });
+  const ok = expressRes();
+  await h({ method: "POST", body: { name: "a.png", replace: { id: "photo1", version: 2 } } }, ok);
+  assert.equal(ok.code, 200);
+  assert.deepEqual(seen[0], { id: "photo1", version: 2 });
+  const { key, signature, ...signed } = ok.body.fields;
+  assert.deepEqual(Object.keys(signed).sort(), ["id", "replace", "timestamp", "version"]);
+  assert.equal(signed.replace, "true");
+  assert.equal(signature, uploadSignature(V.secret, signed));
+
+  const other = expressRes();
+  await h({ method: "POST", body: { replace: { id: "someone-elses" } } }, other);
+  assert.equal(other.code, 403);
+  const bad = expressRes();
+  await h({ method: "POST", body: { replace: "photo1" } }, bad);
+  assert.equal(bad.code, 400);
+  const badV = expressRes();
+  await h({ method: "POST", body: { replace: { id: "photo1", version: 0 } } }, badV);
+  assert.equal(badV.code, 400);
+  assert.throws(() => imagepp.signUpload({ replace: true }), /signReplace/);
+});

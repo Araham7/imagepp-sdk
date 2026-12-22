@@ -42,6 +42,11 @@ Organize
   folders [--prefix p]       folder tree with counts
   move-folder <from> <to>
   tags                       tags with counts
+  tags rename <from> <to>    on every image (merges into an existing tag)
+  tags delete <tag>          remove from every image
+  bulk                       change every image matching filters (up to 1000; imagepp 0.15)
+       filters: --folder f --recursive --tag a,b --any-tag a,b --format png --access private --status pending --q text
+       change:  --move-to f --add a,b --remove c --set-access public|private --delete   (--dry-run: only count)
 
 Moderation (imagepp 0.13; needs the moderate or admin permission)
   moderation list            images waiting [--status pending|approved|rejected] [--folder f]
@@ -57,6 +62,11 @@ Webhooks (admin)
   webhooks redeliver <delivery-id>
 
 Server
+  system                     version, features and limits of the server
+  stats                      library numbers (images, storage, pending, trash, uploads per day)
+  usage [--days 30]          API calls, uploads, deliveries per day and per key (admin)
+  events [--types a,b]       print live events as they happen (Ctrl-C to stop)
+  validate <transformation>  is it valid? (nothing is rendered)
   purge [id]                 clear cached transformations (all: admin)
   whoami                     the key you are using
   health
@@ -168,6 +178,12 @@ async function main(argv) {
       reason: { type: "string" },
       events: { type: "string" },
       description: { type: "string" },
+      days: { type: "string" },
+      types: { type: "string" },
+      "move-to": { type: "string" },
+      "set-access": { type: "string" },
+      delete: { type: "boolean" },
+      "dry-run": { type: "boolean" },
     },
   });
   const [cmd, ...args] = positionals;
@@ -207,6 +223,12 @@ async function main(argv) {
     "backup",
     "moderation",
     "webhooks",
+    "bulk",
+    "system",
+    "stats",
+    "usage",
+    "events",
+    "validate",
   ];
   if (!KNOWN.includes(cmd)) throw new UsageError(`unknown command "${cmd}" (imagepp --help)`);
   const c = new Imagepp(o.url ? { url: o.url } : {});
@@ -373,9 +395,117 @@ async function main(argv) {
       return 0;
     }
     case "tags": {
+      if (args[0] === "rename") {
+        need(3, "tags rename <from> <to>");
+        const r = await c.renameTag(args[1], args[2]);
+        out(r, () => console.log(`renamed ${r.from} -> ${r.to} on ${r.changed} image(s)`));
+        return 0;
+      }
+      if (args[0] === "delete") {
+        need(2, "tags delete <tag>");
+        const r = await c.deleteTag(args[1]);
+        out(r, () => console.log(`removed ${r.tag} from ${r.changed} image(s)`));
+        return 0;
+      }
+      if (args.length) throw new UsageError("usage: imagepp tags [rename <from> <to> | delete <tag>]");
       const r = await c.tags();
       out(r, () => r.forEach((t) => console.log(`${t.tag.padEnd(24)} ${t.images}`)));
       return 0;
+    }
+    case "bulk": {
+      const query = {};
+      if (o.folder !== undefined) query.folder = o.folder;
+      if (o.recursive) query.recursive = true;
+      if (o.tag) query.tag = csv(o.tag);
+      if (o["any-tag"]) query.anyTag = csv(o["any-tag"]);
+      if (o.format) query.format = o.format;
+      if (o.access) query.access = o.access;
+      if (o.status) query.moderation = o.status;
+      if (o.q) query.q = o.q;
+      if (!Object.keys(query).length) throw new UsageError("bulk: give at least one filter (--folder, --tag, ...)");
+      const body = { query };
+      if (o["move-to"] !== undefined) body.folder = o["move-to"];
+      if (o.add) body.addTags = csv(o.add);
+      if (o.remove) body.removeTags = csv(o.remove);
+      if (o["set-access"]) body.access = o["set-access"];
+      if (o.delete) body.delete = true;
+      if (o["dry-run"]) body.dryRun = true;
+      const r = await c.bulk(body);
+      out(r, () =>
+        console.log(
+          r.dryRun
+            ? `${r.matched} image(s) match`
+            : r.deleted !== undefined
+              ? `${r.deleted} moved to the trash`
+              : `${r.updated} of ${r.matched} updated`,
+        ),
+      );
+      return 0;
+    }
+    case "system": {
+      const r = await c.system();
+      out(r, () => {
+        console.log(`imagepp ${r.version} (libvips ${r.libvips}) @ ${c.baseUrl}`);
+        console.log(
+          `features: ${Object.entries(r.features)
+            .filter(([, v]) => v)
+            .map(([k]) => k)
+            .join(", ")}`,
+        );
+        console.log(`max upload ${r.limits.maxUploadSize}, max ${r.limits.maxDimension} px, moderation ${r.moderation.mode}`);
+      });
+      return 0;
+    }
+    case "stats": {
+      const r = await c.stats();
+      const mb = (n) => `${(n / 1048576).toFixed(1)} MB`;
+      out(r, () => {
+        console.log(`images     ${r.images} (${mb(r.bytes)}), ${r.privateImages} private, ${r.folders} folders, ${r.tags} tags`);
+        console.log(`moderation ${r.moderation.pending} waiting, ${r.moderation.rejected} rejected`);
+        console.log(
+          `trash      ${r.trash.images} (${mb(r.trash.bytes)})   old versions ${r.versions.count} (${mb(r.versions.bytes)})`,
+        );
+        console.log(`formats    ${r.byFormat.map((f) => `${f.format} ${f.images}`).join(", ") || "-"}`);
+        console.log(
+          `uploads    last 7 days: ${r.uploadsPerDay
+            .slice(-7)
+            .map((d) => d.count)
+            .join(" ")}`,
+        );
+      });
+      return 0;
+    }
+    case "usage": {
+      const r = await c.usage(o.days ? Number(o.days) : 30);
+      out(r, () => {
+        const t = r.total;
+        console.log(
+          `${r.from} .. ${r.to}: ${t.apiCalls} API calls, ${t.uploads} uploads, ${t.deliveries} images delivered (${t.renders} rendered, ${t.cacheHits} from cache)`,
+        );
+        for (const a of r.perActor)
+          console.log(`  ${String(a.name).padEnd(24)} api ${a.apiCalls}  uploads ${a.uploads}  delivered ${a.deliveries}`);
+      });
+      return 0;
+    }
+    case "events": {
+      const types = csv(o.types);
+      const ctrl = new AbortController();
+      process.once("SIGINT", () => ctrl.abort());
+      if (!o.json) console.error("listening for events (Ctrl-C to stop)...");
+      for await (const e of c.events({ types, signal: ctrl.signal })) {
+        if (o.json) console.log(JSON.stringify(e));
+        else
+          console.log(
+            `${new Date(e.at * 1000).toLocaleTimeString()}  ${e.type.padEnd(22)} ${e.data.id ?? e.data.webhookId ?? ""}`,
+          );
+      }
+      return 0;
+    }
+    case "validate": {
+      need(1, "validate <transformation>");
+      const r = await c.validateTransform(args[0]);
+      out(r, () => console.log(r.ok ? `ok: ${r.canonical}` : `invalid: ${r.errors.map((e) => e.message).join("; ")}`));
+      return r.ok ? 0 : 1;
     }
     case "purge": {
       const r = await c.purgeCache(args[0]);

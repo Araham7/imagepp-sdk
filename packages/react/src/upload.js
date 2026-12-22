@@ -630,6 +630,7 @@ export class UploadQueue {
   async signature(it) {
     const o = this.options;
     const info = { name: it.name, size: it.size, type: it.type, width: it.width, height: it.height };
+    if (it.meta?.replace) info.replace = it.meta.replace; // <ImageEditor>: a new version of that image (imagepp 0.17)
     let sig;
     if (o.getSignature) sig = await o.getSignature(info);
     else if (o.signUrl) {

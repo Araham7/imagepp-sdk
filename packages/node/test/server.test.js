@@ -349,3 +349,87 @@ test("webhooks and moderation (imagepp 0.13)", { skip }, async () => {
     rx.close();
   }
 });
+
+test(
+  "dashboard API: system, stats, usage, tags, bulk by query, validate, thumbnails, live events (imagepp 0.15)",
+  { skip },
+  async () => {
+    const sys = await root.system();
+    assert.equal(sys.name, "imagepp");
+    assert.ok(sys.limits.maxUploadBytes > 0 && sys.features.pdf === true);
+
+    const a = await app.upload(join(FIX, "photo.png"), { folder: "dash", tags: ["old-tag", "x"] });
+    const b = await app.upload(join(FIX, "photo.jpg"), { folder: "dash", tags: ["old-tag"], access: "private" });
+
+    const stats = await root.stats();
+    assert.ok(stats.images >= 2 && stats.uploadsPerDay.length === 30 && Array.isArray(stats.byFormat));
+
+    // thumbnails: plain URL for public images, signed for private ones; both load
+    const list = await root.list({ folder: "dash", thumb: "w_32,h_32,c_fill", sort: "id" });
+    const ta = list.images.find((i) => i.id === a.id).thumbnailUrl;
+    const tb = list.images.find((i) => i.id === b.id).thumbnailUrl;
+    assert.match(ta, /\/img\/v1\/w_32,h_32,c_fill\//);
+    assert.match(tb, /\/img\/s--_sys\./);
+    for (const u of [ta, tb]) assert.equal((await fetch(u)).status, 200);
+
+    // tags everywhere
+    assert.equal((await app.renameTag("old-tag", "new-tag")).changed, 2);
+    assert.deepEqual((await app.get(a.id)).tags.sort(), ["new-tag", "x"]);
+    assert.equal((await app.deleteTag("x")).changed, 1);
+
+    // bulk by query
+    const dry = await app.bulk({ query: { folder: "dash", tag: ["new-tag"] }, dryRun: true });
+    assert.equal(dry.matched, 2);
+    const moved = await app.bulk({ query: { folder: "dash" }, folder: "dash2", addTags: ["moved"] });
+    assert.equal(moved.updated, 2);
+    assert.throws(() => app.bulk({ folder: "x" }), /either ids or query/);
+
+    // validate
+    assert.equal((await app.validateTransform({ width: 200, crop: "fill" })).ok, true);
+    const bad = await app.validateTransform("w_abc");
+    assert.equal(bad.ok, false);
+    assert.ok(bad.errors[0].message.length > 0);
+
+    // live events: an upload elsewhere arrives through events()
+    const ctrl = new AbortController();
+    const seen = (async () => {
+      for await (const e of root.events({ types: ["image.uploaded"], signal: ctrl.signal })) return e;
+    })();
+    await new Promise((r) => setTimeout(r, 300));
+    const c = await app.upload(join(FIX, "photo.png"), { folder: "dash3" });
+    const e = await seen;
+    ctrl.abort();
+    assert.equal(e.type, "image.uploaded");
+    assert.equal(e.data.id, c.id);
+
+    // usage (admin); counters are written once a minute, reading flushes them
+    const u = await root.usage(7);
+    assert.equal(u.perDay.length, 7);
+    assert.ok(u.total.uploads >= 3);
+    await assert.rejects(app.usage(), (err) => err instanceof ImageppError && err.status === 403);
+  },
+);
+
+test("editing an uploaded image: signReplace + ifVersion (imagepp 0.17)", { skip }, async () => {
+  const img = await app.upload(join(FIX, "photo.jpg"), { folder: "edit", tags: ["t"] });
+  // what the browser does with the signed fields
+  const post = async (sig, file) => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(sig.fields)) form.append(k, v);
+    form.append("file", new Blob([readFileSync(join(FIX, file))]), file);
+    const r = await fetch(sig.uploadUrl, { method: "POST", body: form });
+    return { status: r.status, body: await r.json() };
+  };
+  // the test app has upload + read + write
+  const sig = app.signReplace(img.id, { version: 1 });
+  const r = await post(sig, "photo.png");
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.version, 2);
+  assert.equal(r.body.folder, "edit");
+  assert.equal(r.body.format, "png");
+  const stale = await post(sig, "photo.jpg");
+  assert.equal(stale.status, 409);
+  await assert.rejects(app.replace(img.id, join(FIX, "photo.jpg"), { ifVersion: 1 }), (e) => e.status === 409);
+  assert.equal((await app.replace(img.id, join(FIX, "photo.jpg"), { ifVersion: 2 })).version, 3);
+  assert.equal((await app.replace(img.id, join(FIX, "photo.jpg"))).version, 4, "old call style still works");
+});

@@ -5,6 +5,34 @@ starts at 0.1.0 and works with imagepp server 0.8.0+.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-22
+
+For imagepp server 0.15 (dashboard API) and 0.17 (editing uploaded images). Older servers keep working
+with everything that was there before.
+
+### Added
+- `@imagepp/node`:
+  - `system()`, `stats()`, `usage(days)`, `validateTransform(t)`, `renameTag(from, to)`, `deleteTag(tag)`.
+  - `bulk({ query, dryRun, delete })`: change (or trash) every image matching filters, up to 1000.
+  - `list({ thumb })` / `search`: each image gets `thumbnailUrl` (signed when the image needs it).
+  - Live events: `events({ types, after, signal })` (async generator, long polling, reconnects with
+    back-off) and `pollEvents({ after, wait })`.
+  - `replace(id, input, { ifVersion })`: 409 instead of overwriting a newer version.
+  - `signReplace(id, { version })`: fields for a browser to save an edit as the image's next version;
+    `signUploadHandler(..., { replace: (req, { id, version }) => boolean })` (every replace is refused
+    unless you allow it).
+  - `request()` takes `signal` and `timeoutMs`.
+- `@imagepp/react`:
+  - `<ImageEditor>`: open an uploaded image in the crop / edit dialog and save it as a new version
+    (with a 409 message when someone else saved first).
+  - `<PdfPreview>`: a PDF (or animation) page by page as server-rendered images, with page
+    thumbnails, buttons and arrow keys; `pdfPageTransformation()` for signed URLs.
+  - The upload queue passes `replace: { id, version }` to your sign route for editor saves.
+- `@imagepp/cli`: `system`, `stats`, `usage`, `events`, `validate`, `tags rename|delete`, `bulk` with
+  filters (`--move-to`, `--add`, `--remove`, `--set-access`, `--delete`, `--dry-run`).
+- Example page: every uploaded photo has an Edit button, PDFs show in `<PdfPreview>`; the browser test
+  edits a photo and turns PDF pages on a laptop and a phone (110 checks).
+
 ## [0.8.0] - 2026-12-15
 
 ### Added

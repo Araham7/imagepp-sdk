@@ -23,10 +23,12 @@ await imagepp.list({ folder: "users", recursive: true, tags: ["avatar"], context
 for await (const i of imagepp.all({ folder: "users" })) { /* every match, paged */ }
 await imagepp.update(img.id, { tags: ["avatar", "verified"], folder: "users/43" });
 await imagepp.bulk({ ids: [a, b], addTags: ["old"], folder: "archive" });
+await imagepp.bulk({ query: { folder: "ugc", tag: ["old"] }, delete: true, dryRun: true });   // imagepp 0.15: by filters, up to 1000
 
 await imagepp.delete(img.id);             // trash (restorable) — { permanent: true } for good
 await imagepp.restore(img.id);
 await imagepp.replace(img.id, "./new.jpg"); // version 2; imagepp.versions(id), restoreVersion(id, 1)
+await imagepp.replace(img.id, "./new.jpg", { ifVersion: 2 });   // imagepp 0.17: 409 if someone saved v3 meanwhile
 await imagepp.rename(img.id, "user-42-avatar");
 await imagepp.setAccess(img.id, "private");
 
@@ -51,6 +53,37 @@ app.post("/api/imagepp/sign", express.json(), signUploadHandler(imagepp, {
 
 A browser then posts `fields` + `file` to `uploadUrl` (no key in the browser; it can't change any
 signed field). Errors are `ImageppError` with `.status` (HTTP, or 0 for network/timeouts) and `.body`.
+
+Editing an image that is already uploaded, from a browser (imagepp 0.17, `<ImageEditor>` in
+`@imagepp/react`): the browser asks your sign route with `{ replace: { id, version } }`. Say who may
+edit which image; without `replace` every such request is refused (403). The app key needs `upload` +
+`write`. The result is the image's next version (same id and URLs); with `version` a save over someone
+else's newer version is refused (409).
+
+```js
+app.post("/api/imagepp/sign", express.json(), signUploadHandler(imagepp, {
+  authorize: (req) => Boolean(req.user),
+  upload: (req) => ({ folder: `users/${req.user.id}` }),
+  replace: async (req, { id }) => (await db.photo(id))?.ownerId === req.user.id,
+}));
+imagepp.signReplace(id, { version: 3 });   // the same by hand: { uploadUrl, fields: { id, replace, version, ... } }
+```
+
+Dashboard numbers and live events (imagepp 0.15):
+
+```js
+await imagepp.system();          // version, features, limits
+await imagepp.stats();           // images, bytes, formats, pending, trash, uploads per day
+await imagepp.usage(30);         // per day and per key (admin)
+await imagepp.renameTag("old", "new");  await imagepp.deleteTag("draft");
+await imagepp.validateTransform({ width: 400, crop: "fill" });   // { ok, canonical, errors }
+await imagepp.list({ folder: "users", thumb: "w_160,h_160,c_fill" });   // + img.thumbnailUrl (signed when needed)
+
+const stop = new AbortController();
+for await (const e of imagepp.events({ types: ["image.uploaded"], signal: stop.signal })) {
+  console.log(e.type, e.data.id);   // the same names as webhooks; "resync" if events were missed
+}
+```
 
 Watermarks (imagepp 0.9+, admin):
 

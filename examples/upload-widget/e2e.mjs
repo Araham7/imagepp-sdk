@@ -735,6 +735,80 @@ async function drag(page, from, to, steps = 8) {
   await ctx.close();
 }
 
+// ------------------------------------------------------------ <ImageEditor> and <PdfPreview> (imagepp 0.17)
+for (const vp of [{ width: 1280, height: 900, name: "laptop" }, { width: 390, height: 844, name: "phone" }]) {
+  const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, hasTouch: vp.name === "phone" });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.goto(PAGE);
+  const quick = page.locator("section", { has: page.locator("#quick-h") });
+  await quick.locator('input[data-ipp="file"]').setInputFiles([f("photo1.jpg")]);
+  await waitFor(async () => (await page.evaluate(() => (window.__uploads ?? []).length)) >= 1, 30000, "upload to edit");
+  const up = (await page.evaluate(() => window.__uploads)).at(-1);
+  const fig = page.locator(`figure[data-id="${up.id}"]`);
+  await fig.locator("button.edit").click();
+  await page.locator(".ipp-stage").waitFor({ timeout: 20000 });
+  ok(true, `${vp.name}: Edit opens the server image in the editor`);
+  if (vp.name === "laptop") await page.screenshot({ path: `${SHOTS}/editor-open-${vp.name}.png` });
+  await page.getByRole("button", { name: /Turn 90/ }).click();
+  await page.locator('[data-ipp="confirm"]').click();
+  await waitFor(async () => (await page.evaluate(() => (window.__edits ?? []).length)) >= 1, 30000, "edit saved");
+  const saved = (await page.evaluate(() => window.__edits)).at(-1);
+  const now = await admin.get(up.id);
+  ok(saved.id === up.id && now.version === up.version + 1, `${vp.name}: saved as the next version, same id`, `v${up.version} -> v${now.version}`);
+  ok(now.width === up.height && now.height === up.width, `${vp.name}: the turn is in the new version`, `${now.width}x${now.height}`);
+  ok(now.folder === up.folder, `${vp.name}: folder kept`);
+  const versions = await admin.versions(up.id);
+  ok(versions.versions.some((v) => v.version === up.version), `${vp.name}: the old version is kept`);
+  await waitFor(async () => /v2/.test(await fig.innerText()), 5000, "grid shows v2");
+  ok(true, `${vp.name}: the page shows the new version`);
+
+  // a stale editor: someone else saves first -> 409, nothing lost
+  await fig.locator("button.edit").click();
+  await page.locator(".ipp-stage").waitFor({ timeout: 20000 });
+  await admin.replace(up.id, f("photo2.jpg"));
+  await page.getByRole("button", { name: /Turn 90/ }).click();
+  await page.locator('[data-ipp="confirm"]').click();
+  await waitFor(async () => (await page.evaluate(() => (window.__editErrors ?? []).length)) >= 1, 30000, "409");
+  const err = (await page.evaluate(() => window.__editErrors)).at(-1);
+  ok(err.status === 409, `${vp.name}: saving over a newer version is refused (409)`);
+  ok(/newer version/.test(await page.locator(".ipp-editor-status").innerText()), `${vp.name}: the editor says why`);
+  ok((await admin.get(up.id)).version === up.version + 2, `${vp.name}: the other person's version stays current`);
+  await page.keyboard.press("Escape");
+  await sleep(300);
+  if ((await page.locator(".ipp-stage").count()) > 0) await page.locator(".ipp-dialog").getByRole("button", { name: /Cancel/ }).first().click();
+
+  // PdfPreview
+  const files = page.locator("section", { has: page.locator("#files-h") });
+  const n = await page.evaluate(() => (window.__uploads ?? []).length);
+  await files.locator('input[data-ipp="file"]').setInputFiles([f("doc.pdf")]);
+  await waitFor(async () => (await page.evaluate(() => (window.__uploads ?? []).length)) > n, 30000, "PDF upload");
+  const pdf = (await page.evaluate(() => window.__uploads)).at(-1);
+  const pv = page.locator(`figure[data-id="${pdf.id}"] .ipp-pdf`);
+  const big = pv.locator(".ipp-pdf-page img");
+  const loaded = () => big.evaluate((i) => i.complete && i.naturalWidth > 0).catch(() => false);
+  await waitFor(loaded, 20000, "PDF page 1");
+  ok(/pg_1/.test(await big.getAttribute("src")), `${vp.name}: PdfPreview shows page 1`);
+  ok((await pv.locator("[data-page]").count()) === pdf.pages, `${vp.name}: a thumbnail per page`, `${pdf.pages}`);
+  await pv.getByRole("button", { name: "Next page" }).click();
+  await waitFor(async () => /pg_2/.test(await big.getAttribute("src")) && (await loaded()), 20000, "PDF page 2");
+  ok(true, `${vp.name}: Next shows page 2 (rendered by the server)`);
+  ok(await pv.getByRole("button", { name: "Next page" }).isDisabled(), `${vp.name}: Next is off on the last page`);
+  await pv.locator(".ipp-pdf-page").focus();
+  await page.keyboard.press("ArrowLeft");
+  await waitFor(async () => /pg_1/.test(await big.getAttribute("src")), 5000, "ArrowLeft");
+  ok(true, `${vp.name}: arrow keys turn pages`);
+  await pv.locator('[data-page="2"]').click();
+  await waitFor(async () => /pg_2/.test(await big.getAttribute("src")), 5000, "thumbnail click");
+  ok(true, `${vp.name}: a thumbnail opens its page`);
+  const box = await pv.boundingBox();
+  ok(box && box.x + box.width <= vp.width + 1, `${vp.name}: the preview fits the screen`, box ? `${Math.round(box.width)} px` : "");
+  await page.locator(`figure[data-id="${pdf.id}"]`).screenshot({ path: `${SHOTS}/pdf-preview-${vp.name}.png` });
+  ok(errors.length === 0, `${vp.name}: editor / PDF preview: no page errors`, errors.join(" | "));
+  await ctx.close();
+}
+
 await browser.close();
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length} passed, ${failed.length} failed`);
