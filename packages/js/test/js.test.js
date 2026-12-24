@@ -12,6 +12,11 @@ import {
   layer,
   encodePath,
   effect,
+  spriteUrl,
+  spriteVttUrl,
+  parseSpriteVtt,
+  spriteCueAt,
+  spriteCueStyle,
 } from "../src/index.js";
 
 const B = "https://img.example.com";
@@ -258,4 +263,36 @@ test("upload mapping URLs (imagepp 0.20)", () => {
   assert.equal(img.mapped("shop", "/a/b.png", { width: 400, format: "auto" }), "https://img.example.com/img/w_400,f_auto/@shop/a/b.png");
   for (const [m, p] of [["Shop", "a.jpg"], ["shop", ""], ["shop", "a/../b.jpg"], ["shop", "a//b.jpg"]])
     assert.throws(() => img.mapped(m, p), RangeError, `${m} ${p}`);
+});
+
+test("timeline pictures: sprite sheet + WebVTT (imagepp 0.22)", () => {
+  const img = createImagepp({ baseUrl: B });
+  assert.equal(img.sprite("clip"), "https://img.example.com/img/fl_sprite/clip");
+  assert.equal(
+    spriteUrl(B, "clip", { width: 120, quality: 60, format: "webp" }, 2),
+    "https://img.example.com/img/v2/fl_sprite,w_120,q_60,f_webp/clip",
+  );
+  assert.equal(img.spriteVtt("clip", { width: 120 }), "https://img.example.com/img/fl_sprite,w_120,f_vtt/clip");
+  assert.equal(spriteVttUrl(B, "clip", {}, 3), "https://img.example.com/img/v3/fl_sprite,f_vtt/clip");
+  for (const bad of [{ width: 20 }, { width: 481 }, { quality: 0 }, { format: "gif" }])
+    assert.throws(() => spriteUrl(B, "clip", bad), RangeError);
+  const vtt = [
+    "WEBVTT",
+    "",
+    "00:00:00.000 --> 00:00:01.000",
+    "https://img.example.com/img/v1/fl_sprite/clip#xywh=0,0,160,120",
+    "",
+    "00:00:01.000 --> 00:00:02.000",
+    "/img/v1/fl_sprite/clip#xywh=160,0,160,120",
+    "",
+  ].join("\n");
+  const s = parseSpriteVtt(vtt, "https://img.example.com/img/fl_sprite,f_vtt/clip");
+  assert.equal(s.url, "https://img.example.com/img/v1/fl_sprite/clip");
+  assert.equal(s.cues.length, 2);
+  assert.deepEqual([s.width, s.height], [320, 120]);
+  assert.equal(spriteCueAt(s, 1.4).x, 160);
+  assert.equal(spriteCueAt(s, 99).x, 160);
+  const st = spriteCueStyle(s, spriteCueAt(s, 0.2), 80);
+  assert.deepEqual([st.width, st.height, st.backgroundSize, st.backgroundPosition], ["80px", "60px", "160px 60px", "0px 0px"]);
+  assert.equal(parseSpriteVtt("not a vtt"), null);
 });

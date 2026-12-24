@@ -69,6 +69,7 @@ co_await ip.prepare(clip.id, {"h_720,f_mp4", "sp_hls"});   // queue the slow wor
 ip.url(clip.id, "w_640,du_10,f_mp4");                      // a transcode
 ip.posterUrl(clip.id, "w_640,so_2");                       // .../w_640,so_2,f_jpg/<id>
 ip.streamUrl(clip.id);                                     // .../sp_hls/<id> (HLS playlist), "dash" for DASH
+ip.spriteVttUrl(clip.id, 120);                             // .../fl_sprite,w_120,f_vtt/<id> (timeline pictures, imagepp 0.22)
 auto vids = co_await ip.list({.kind = "video"});
 ```
 

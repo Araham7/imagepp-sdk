@@ -48,6 +48,18 @@ img.poster("clip", { width: 640, startOffset: 2 });                        // w_
 img.waveform("song", { width: 600, height: 100, color: "4f46e5" });        // fl_waveform,...,f_png
 img.stream("clip");                                                        // sp_hls (adaptive HLS playlist)
 img.stream("clip", "dash");                                                // sp_dash (DASH manifest)
+img.sprite("clip", { width: 120 });                                        // fl_sprite,w_120 (timeline pictures, one sheet; 0.22+)
+img.spriteVtt("clip");                                                     // fl_sprite,f_vtt (their WebVTT)
+```
+
+Hover previews over your own player's timeline (imagepp 0.22+): read the VTT once, then pick the picture
+for a time without any further request.
+
+```js
+import { parseSpriteVtt, spriteCueAt, spriteCueStyle } from "@imagepp/js";
+const res = await fetch(img.spriteVtt("clip"));
+const sprite = parseSpriteVtt(await res.text(), res.url);   // { url, width, height, cues: [{ start, end, x, y, w, h }] }
+Object.assign(previewBox.style, spriteCueStyle(sprite, spriteCueAt(sprite, 42.5), 120)); // 120 px wide
 ```
 
 Image records of videos / sounds have `kind: "video" | "audio"`, `duration` (ms) and `media` (codecs,
