@@ -31,6 +31,23 @@ with `crop: "pad"`), `angle` (-360..360), `color`, `effects` (see below; `effect
 and with imagepp 0.11 `page`, `density`, `animated` (see below).
 Bad values throw `RangeError`.
 
+### Videos and sounds (imagepp 0.19+)
+
+```js
+img.url("clip", { transformation: { width: 640, startOffset: 5, duration: 10, format: "mp4" } }); // w_640,so_5,du_10,f_mp4
+img.url("clip", { transformation: { height: 360, videoCodec: "vp9", bitRate: "800k", format: "webm" } });
+img.url("clip", { transformation: { format: "mp3", bitRate: 96000 } });   // the sound of a video
+img.url("clip", { transformation: { mute: true, fps: 15, format: "mp4" } });
+img.poster("clip", { width: 640, startOffset: 2 });                        // w_640,so_2,f_jpg (a still)
+img.waveform("song", { width: 600, height: 100, color: "4f46e5" });        // fl_waveform,...,f_png
+img.stream("clip");                                                        // sp_hls (adaptive HLS playlist)
+img.stream("clip", "dash");                                                // sp_dash (DASH manifest)
+```
+
+Image records of videos / sounds have `kind: "video" | "audio"`, `duration` (ms) and `media` (codecs,
+fps, rotation ...). A first request for a long transcode may answer `202` with `Retry-After` while the
+server works; ask again (or make it ahead with `prepare()` of `@imagepp/node`).
+
 ### Moderation (imagepp 0.13+)
 
 Every `ImageRecord` has `moderation: { status: "approved" | "pending" | "rejected", by?, at?, reason? }`.

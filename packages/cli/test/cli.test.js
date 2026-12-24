@@ -149,3 +149,21 @@ test("system, stats, usage, tags rename/delete, bulk by filters, validate, event
   child.kill("SIGINT");
   assert.match(text, /"type":"image.uploaded"/);
 });
+
+test("videos and sounds: upload (resumable), list --kind, prepare, jobs (imagepp 0.19)", { skip }, () => {
+  const up = run(["upload", join(FIX, "clip.mp4"), "--id", "cliclip", "--resumable", "--folder", "clivid"]);
+  assert.equal(up.code, 0, up.err);
+  assert.match(up.out, /cliclip/);
+  assert.equal(run(["upload", join(FIX, "tone.mp3"), "--id", "clitone", "--folder", "clivid"]).code, 0);
+  const vids = run(["list", "--kind", "video", "--folder", "clivid"]).out;
+  assert.match(vids, /cliclip\s+320x240\s+mp4.*0:03/);
+  assert.doesNotMatch(vids, /clitone/);
+  assert.match(run(["list", "--kind", "audio", "--folder", "clivid"]).out, /clitone\s+sound\s+mp3/);
+  const p = run(["prepare", "cliclip", "h_120,f_webm", "f_jpg"]);
+  assert.equal(p.code, 0, p.err);
+  assert.match(p.out, /^queued\s+h_120,f_webm/m);
+  assert.match(p.out, /^on request\s+f_jpg/m);
+  assert.equal(run(["prepare", "cliclip", "w_99999"]).code, 1);
+  assert.match(run(["jobs"]).out, /^queue: memory/);
+  assert.match(run(["--help"]).out, /prepare <id> <transformation>/);
+});

@@ -99,6 +99,8 @@ import { ImageppContext, Avatar } from "./image.js";
  * @property {{ maxWidth?: number, maxHeight?: number, quality?: number, type?: string }} [downscale] shrink big photos in the browser first
  * @property {number} [concurrency] default 3
  * @property {number} [timeoutMs]
+ * @property {number} [resumableAbove] imagepp 0.19: files bigger than this go up in pieces (default 8 MB, 0 = never)
+ * @property {number} [chunkSize] bytes per piece of a resumable upload (default 8 MB)
  * @property {(result: any, item: UploadItem) => void} [onUpload]
  * @property {(error: Error, item: UploadItem) => void} [onError]
  * @property {(items: UploadItem[]) => void} [onComplete]
@@ -147,6 +149,8 @@ export function useImageppUpload(options = {}) {
       baseUrl,
       concurrency: options.concurrency ?? 3,
       timeoutMs: options.timeoutMs ?? 0,
+      resumableAbove: options.resumableAbove,
+      chunkSize: options.chunkSize,
       labels,
       onUpload: (r, it) => optsRef.current.onUpload?.(r, it),
       onError: (e, it) => optsRef.current.onError?.(e, it),
@@ -154,7 +158,15 @@ export function useImageppUpload(options = {}) {
     });
   }
   const queue = queueRef.current;
-  queue.update({ signUrl: options.signUrl, signRequest: options.signRequest, preset: options.preset, baseUrl, labels });
+  queue.update({
+    signUrl: options.signUrl,
+    signRequest: options.signRequest,
+    preset: options.preset,
+    baseUrl,
+    labels,
+    resumableAbove: options.resumableAbove,
+    chunkSize: options.chunkSize,
+  });
   const items = useSyncExternalStore(
     useCallback((fn) => queue.subscribe(fn), [queue]),
     () => queue.getSnapshot(),
@@ -232,7 +244,7 @@ export function useImageppUpload(options = {}) {
         try {
           const v = await validateFile(file, rules, labels, { decode: o.decode });
           if (!v.ok) rejected.push(v.rejection);
-          else if (v.kind === "pdf" || v.kind === "animation") {
+          else if (v.kind === "pdf" || v.kind === "animation" || v.kind === "video" || v.kind === "audio") {
             // uploaded exactly as they are: no crop / edit / downscale (that would keep only one frame or
             // page); the list says so
             const width = v.image?.width ?? 0, height = v.image?.height ?? 0;
@@ -1300,6 +1312,7 @@ function kindNote(it, labels) {
   const k = it.meta?.kind;
   if (k === "animation") return labels.animationAsIs;
   if (k === "pdf") return it.result?.pages ? labels.pdfPages(it.result.pages) : labels.pdfAsIs;
+  if (k === "video" || k === "audio") return it.result?.duration ? labels.mediaLength(it.result.duration) : labels.mediaAsIs(k);
   return "";
 }
 
@@ -1310,8 +1323,27 @@ export function serverThumb(result, px = 120) {
   return m ? `${m[1]}pg_1,w_${px}/${m[2]}` : "";
 }
 
+/** a still of a video (poster) or a sound (waveform), small: `/img/<id>` -> `/img/w_<px>,f_jpg/<id>` */
+export function mediaThumb(result, px = 120) {
+  const url = typeof result?.url === "string" ? result.url : "";
+  const m = /^(.*\/img\/)([^/?#]+)$/.exec(url);
+  if (!m) return "";
+  return result.kind === "audio" ? `${m[1]}fl_waveform,w_${px},h_${Math.round(px / 2)},f_png/${m[2]}` : `${m[1]}w_${px},f_jpg/${m[2]}`;
+}
+
 function Thumb({ it, src, labels }) {
   const [failed, setFailed] = useState(false); // e.g. signed delivery: keep the PDF card
+  const mk = it.meta?.kind;
+  if (mk === "video" || mk === "audio") {
+    const thumb = it.status === "done" ? mediaThumb(it.result, 120) : "";
+    if (thumb && !failed)
+      return h("img", { className: "ipp-thumb", src: thumb, alt: "", "data-ipp": "media-thumb", onError: () => setFailed(true) });
+    return h(
+      "span",
+      { className: "ipp-thumb ipp-thumb-media", "aria-hidden": "true", "data-ipp": "media-card" },
+      mk === "video" ? labels.videoBadge : labels.audioBadge,
+    );
+  }
   if (it.meta?.kind === "pdf") {
     const thumb = it.status === "done" ? serverThumb(it.result, 120) : "";
     if (thumb && !failed)

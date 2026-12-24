@@ -36,6 +36,13 @@ imagepp bulk --folder ugc --tag old --dry-run                    # how many matc
 imagepp bulk --folder ugc --tag old --move-to archive --add archived   # or --delete, --set-access private
 imagepp validate "w_400,h_300,c_fill"                            # exit 1 if invalid
 
+# imagepp 0.19+: videos and sounds
+imagepp upload holiday.mp4 --folder videos      # over 8 MB: in pieces, resumes after a dropped connection
+imagepp upload ./media --media                   # a folder: pictures, videos and sounds
+imagepp list --kind video
+imagepp prepare <id> "h_720,f_mp4" "sp_hls"      # make them ahead (queued on the server)
+imagepp jobs                                     # the server's video job queue
+
 # imagepp 0.18+: AI on the server's CPU
 imagepp ai                                                       # what the server can do, what is missing
 imagepp analyze <id>... [--tasks tags,ocr,moderation] [--dry-run]   # --dry-run: only report

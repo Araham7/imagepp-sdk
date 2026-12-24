@@ -18,6 +18,17 @@ const img = await imagepp.upload("./me.jpg", {
   access: "public", eager: ["t_avatar"], onDuplicate: "reuse",   // also: id, preset
 });
 
+// imagepp 0.19: big videos and sounds in pieces (resumable; a file path is read piece by piece)
+let uploadUrl;
+const clip = await imagepp.uploadLarge("./holiday.mp4", {
+  folder: "videos", chunkSize: 8 * 1024 * 1024,
+  onProgress: (sent, total) => console.log(Math.round((sent / total) * 100) + "%"),
+  onSession: (u) => (uploadUrl = u),          // keep it: uploadLarge(file, { resumeUrl: uploadUrl }) goes on later
+});
+await imagepp.prepare(clip.id, ["h_720,f_mp4", { streaming: "hls" }]);   // queue the slow work ahead
+await imagepp.mediaJobs();                                               // { backend, waiting, active, failed }
+await imagepp.list({ kind: "video" });
+
 await imagepp.get(img.id);
 await imagepp.list({ folder: "users", recursive: true, tags: ["avatar"], context: { userId: "42" }, sort: "bytes", order: "asc" });
 for await (const i of imagepp.all({ folder: "users" })) { /* every match, paged */ }

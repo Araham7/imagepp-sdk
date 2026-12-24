@@ -178,6 +178,28 @@ version**: same id, same URLs, folder, tags and access; the old version stays in
   `editorSaveWhole`, `editorConflict`, `editorLoadFailed`), `unstyled`.
 - Nothing changed + Save: `onCancel({ unchanged: true })`, no new version.
 
+## Videos and sounds: `<Video>`, `<Audio>` (imagepp 0.19)
+
+```jsx
+<Video id={clip.id} width={640} height={360} formats={["webm", "mp4"]} />        {/* a <source> each + a poster */}
+<Video id={clip.id} width={640} startOffset={10} duration={15} poster={12} />    {/* a 15 s part, poster at 12 s */}
+<Video id={clip.id} streaming="hls" hls={Hls} />                                 {/* import Hls from "hls.js" */}
+<Audio id={song.id} formats={["opus", "mp3"]} waveform={{ width: 600, height: 80, color: "4f46e5" }} />
+```
+
+`<Video>` builds the transcode URLs (`/img/w_640,h_360,c_fill,f_webm/<id>`) and a poster at the same size;
+`transformation` adds anything else (an `overlay` goes on the video and the poster). With `streaming="hls"`
+Safari / iOS play the playlist natively; pass the hls.js class as `hls` for other browsers (no dependency
+here). For a private file, sign the URL on your server and pass `src` (and `poster`). Other props
+(`autoPlay`, `muted`, `loop`, `className` ...) go to the element. `videoSources(baseUrl, props)` gives the
+URLs without React.
+
+Uploading videos and sounds: allow them with `accept={["image/*", "video/*", "audio/*"]}` and a `maxBytes`
+up to the server's `MAX_MEDIA_SIZE`. Files over `resumableAbove` (default 8 MB) go up in pieces of
+`chunkSize` (default 8 MB, at most the server's `UPLOAD_CHUNK_SIZE`): a dropped connection re-sends only
+the piece that failed. This needs a signed upload (`signUrl` / `getSignature`). They are uploaded as
+they are (no crop or editor); the list shows a poster or waveform when they are done.
+
 ## PDFs and animations page by page: `<PdfPreview>`
 
 ```jsx

@@ -72,6 +72,12 @@ const { analysis } = await imagepp.analyze(img.id);                       // ana
 await imagepp.list({ ocr: "grand opening" });
 imagepp.url(img.id, { transformation: { width: 600, effects: ["backgroundRemoval"], format: "png" } });
 await imagepp.removeObject(img.id, { boxes: [[0.4, 0.4, 0.2, 0.2]], save: true });
+// imagepp 0.19, videos and sounds: big files in pieces (resumable), transcodes, posters, HLS
+const clip = await imagepp.uploadLarge("./holiday.mp4", { folder: "videos", onProgress: (s, t) => console.log(s / t) });
+imagepp.url(clip.id, { transformation: { height: 720, duration: 30, format: "mp4" } });
+imagepp.url(clip.id, { transformation: { width: 640, startOffset: 2, format: "jpg" } });   // a poster
+imagepp.url(clip.id, { transformation: { streaming: "hls" } });                            // adaptive stream
+await imagepp.prepare(clip.id, ["h_720,f_mp4", { streaming: "hls" }]);                      // make them ahead
 ```
 
 ```jsx
@@ -81,6 +87,8 @@ import { ImageppProvider, Avatar, Image, UploadWidget } from "@imagepp/react";
   <Avatar id={user.avatarId} name={user.name} size={48} />
   <Image id={post.imageId} width={800} height={450} widths={[400, 800, 1200]} sizes="100vw" placeholder={post.placeholder} />
   <UploadWidget signUrl="/api/imagepp/sign" crop maxBytes="5mb" onUpload={(img) => save(img.id)} />
+  <Video id={clip.id} width={640} height={360} formats={["webm", "mp4"]} />
+  <Audio id={song.id} waveform />
 </ImageppProvider>
 ```
 

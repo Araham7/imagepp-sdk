@@ -5,6 +5,33 @@ starts at 0.1.0 and works with imagepp server 0.8.0+.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-24
+
+For imagepp server 0.19 (videos and sounds). Older servers keep working with everything that was there
+before (the new calls answer 404 there).
+
+### Added
+- `@imagepp/js`: video / sound options in `transformation()`: `startOffset`, `endOffset`, `duration`,
+  `videoCodec`, `bitRate`, `fps`, `mute`, `volume`, `waveform`, `streaming: "hls" | "dash"`, and the formats
+  `mp4`, `webm`, `mp3`, `m4a`, `ogg`, `opus`, `wav`, `flac`. New `posterUrl()`, `waveformUrl()`, `streamUrl()`
+  (and `poster()`, `waveform()`, `stream()` on `createImagepp`). Types: `ImageRecord.kind`, `.media`.
+- `@imagepp/node`: `uploadLarge(file, { chunkSize, onProgress, onSession, resumeUrl, retries, signal })`
+  (resumable tus upload, read piece by piece from disk), `upload(file, { resumable: true })`,
+  `cancelUpload(url)`, `prepare(id, transformations)`, `mediaJobs()`, `list({ kind })`.
+- `@imagepp/react`: `<Video>` (a `<source>` per format, poster, trim, HLS with or without hls.js) and
+  `<Audio>` (formats, optional waveform picture), `videoSources()`. The upload engine knows videos and
+  sounds (`sniffType`, `mediaKind`, `accept: ["video/*", "audio/*"]`) and sends files over
+  `resumableAbove` (default 8 MB) in pieces (`chunkSize`); the widget shows a poster / waveform when done.
+- `@imagepp/cli`: big files (over 8 MB, or `--resumable`) go up in pieces; `upload --media` takes videos
+  and sounds from folders; `list --kind video`; `imagepp prepare <id> <transformation>...`; `imagepp jobs`.
+- C++ client 0.5.0: `uploadLarge()` (blocking, resumable), `cancelUpload()`, `prepare()`, `mediaJobs()`,
+  `posterUrl()`, `streamUrl()`, `Image::kind` / `durationMs`, `SearchQuery::kind`.
+- Tests: `packages/node/test/media.test.js`, `packages/react/test/video.test.js`, CLI and C++ video checks
+  against a real server.
+
+### Changed
+- Every package is 0.11.0 and depends on `^0.11.0` of the others.
+
 ## [0.10.0] - 2026-12-24
 
 For imagepp server 0.18 (AI on the CPU). Older servers keep working with everything that was there

@@ -80,6 +80,13 @@ int main() {
     check(notId, "bad id refused");
     imagepp::Client root(imagepp::Config{.url = "imagepp://root:K@localhost:1"});
     check(statusOf([&] { root.signedUrl("abc"); }) == -1, "root can't sign");
+    check(ip.posterUrl("clip") == "https://img.example.com/img/f_jpg/clip", "posterUrl");
+    check(ip.posterUrl("clip", "w_320,so_2") == "https://img.example.com/img/w_320,so_2,f_jpg/clip", "posterUrl size");
+    check(ip.posterUrl("clip", "w_320,f_webp/l_logo,g_south_east") == "https://img.example.com/img/w_320,f_webp/l_logo,g_south_east/clip",
+          "posterUrl with a format and a layer");
+    check(ip.posterUrl("clip", "l_logo") == "https://img.example.com/img/f_jpg/l_logo/clip", "posterUrl layer only");
+    check(ip.streamUrl("clip") == "https://img.example.com/img/sp_hls/clip", "streamUrl hls");
+    check(ip.streamUrl("clip", "dash", 2) == "https://img.example.com/img/v2/sp_dash/clip", "streamUrl dash, version");
 
     // ---- a real server
     const char *server = std::getenv("IMAGEPP_TEST_URL");
@@ -138,6 +145,36 @@ int main() {
         auto r = axios::post(a.uploadEndpoint(), std::move(mp), {.validateStatus = [](int) { return true; }}).get();
         check(r.status == 200 && r.data["version"].asInt() == 3 && r.data["id"].asString() == t.id, "signed replace -> v3");
         check(f.count("replace") && f.at("replace") == "true" && f.at("version") == "2", "signReplace fields");
+
+        // ---- imagepp 0.19: videos and sounds (the server needs ffmpeg)
+        if (s.system().get()["media"]["video"].asBool()) {
+            std::vector<std::int64_t> seen;
+            std::string session;
+            auto v = s.uploadLarge(std::string(fixtures) + "/clip.mp4", {.id = "cpp-clip", .folder = "cppvid"},
+                                   {.chunkSize = 64 * 1024,
+                                    .onProgress = [&](std::int64_t sent, std::int64_t) { seen.push_back(sent); },
+                                    .onSession = [&](const std::string &u) { session = u; }});
+            check(v.kind == "video" && v.durationMs == 3000 && v.folder == "cppvid", "uploadLarge: a video in pieces");
+            check(seen.size() >= 3 && session.find("/api/v1/uploads/") != std::string::npos, "uploadLarge: progress + session");
+            auto a = s.upload(std::string(fixtures) + "/tone.mp3", {.id = "cpp-tone", .folder = "cppvid"}).get();
+            check(a.kind == "audio", "upload: a sound");
+            auto vids = s.list({.folder = std::string("cppvid"), .kind = "video"}).get();
+            check(vids.total == 1 && vids.images[0].id == "cpp-clip", "list kind=video");
+            auto p = s.prepare("cpp-clip", {"h_120,f_webm", "f_jpg", "w_99999"}).get();
+            check(p["results"][0]["status"] == "queued" && p["results"][1]["status"] == "on request" && p["results"][2]["status"] == "failed",
+                  "prepare");
+            check(s.mediaJobs().get()["available"].asBool(), "mediaJobs");
+            std::string gone;
+            check(statusOf([&] {
+                      s.uploadLarge(std::string(fixtures) + "/clip.mp4", {}, {.chunkSize = 64 * 1024, .onSession = [&](const std::string &u) {
+                                                                                  gone = u;
+                                                                                  s.cancelUpload(u);
+                                                                              }});
+                  }) == 404,
+                  "cancelUpload: the next piece finds no upload");
+        } else {
+            std::printf("(video tests skipped: the server has no ffmpeg)\n");
+        }
 
         // ---- imagepp 0.18: AI (the parts that need a model only when the server has it)
         auto info = s.ai().get();

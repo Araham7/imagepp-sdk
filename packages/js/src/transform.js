@@ -7,7 +7,8 @@
  * @typedef {| "center" | "auto" | "face" | "faces" | "north" | "north_east" | "east" | "south_east" | "south" | "south_west" | "west" | "north_west"} Gravity
  */
 /**
- * @typedef {"jpg" | "png" | "webp" | "avif" | "gif" | "auto"} Format
+ * @typedef {"jpg" | "png" | "webp" | "avif" | "gif" | "auto" | "mp4" | "webm" | "mp3" | "m4a" | "ogg" | "opus" | "wav" | "flac"} Format
+ *   Videos (imagepp 0.19): "mp4" / "webm"; their sound: "mp3" "m4a" "ogg" "opus" "wav" "flac"; a poster: "jpg" "png" "webp" "avif".
  */
 
 /**
@@ -35,6 +36,17 @@
  * @property {number} [density] dn_: PDF render density in dpi, 36..600 (server default 150)
  * @property {boolean} [animated] fl_animated: insist on an animated result (not with page, or a still format)
  * @property {Overlay | Overlay[]} [overlay] layers drawn on the picture (watermarks, logos, text), in order
+ * @property {number} [startOffset] so_ (video / sound, imagepp 0.19): start at this second (1.5 = 1.5 s); with a still
+ *   format (jpg, png ...) the poster frame
+ * @property {number} [endOffset] eo_: stop at this second
+ * @property {number} [duration] du_: this many seconds (from startOffset)
+ * @property {"h264" | "h265" | "vp9" | "av1"} [videoCodec] vc_ (h265 / av1 only if the server's ffmpeg has them)
+ * @property {number | string} [bitRate] br_: bits per second (96000) or "96k" / "2m"
+ * @property {number} [fps] fps_: 1..60 frames per second
+ * @property {boolean} [mute] ac_none: no sound
+ * @property {number} [volume] e_volume: percent change -100..400 (50 = half as loud again, -50 = half)
+ * @property {boolean} [waveform] fl_waveform: a picture of the sound (use width, height, color, background)
+ * @property {"hls" | "dash"} [streaming] sp_: an adaptive stream (HLS .m3u8 / DASH .mpd) of a video
  * @property {string} [raw] extra raw parameters appended as-is, e.g. "q_70"
  */
 
@@ -163,7 +175,7 @@ export function transformation(o = {}) {
     if (o.format && !["gif", "webp", "auto"].includes(o.format))
       throw new RangeError(`animated: format must be gif, webp or auto (not ${o.format})`);
   }
-  const flags = [...(o.animated ? ["animated"] : []), ...(o.noWatermark ? ["no_watermark"] : [])];
+  const flags = [...(o.animated ? ["animated"] : []), ...(o.waveform ? ["waveform"] : []), ...(o.noWatermark ? ["no_watermark"] : [])];
   if (flags.length) parts.push(`fl_${flags.join(".")}`);
   if (o.named !== undefined) {
     if (!/^[a-z0-9_-]{1,64}$/.test(o.named)) throw new RangeError("named: lower-case letters, digits, - and _");
@@ -207,6 +219,28 @@ export function transformation(o = {}) {
   }
   if (o.density !== undefined) parts.push(`dn_${int("density", o.density, 36, 600)}`);
   if (o.page !== undefined) parts.push(`pg_${int("page", o.page, 1, 10000)}`);
+  if (o.startOffset !== undefined) parts.push(`so_${seconds("startOffset", o.startOffset)}`);
+  if (o.endOffset !== undefined) parts.push(`eo_${seconds("endOffset", o.endOffset)}`);
+  if (o.duration !== undefined) {
+    if (!(o.duration > 0)) throw new RangeError("duration must be more than 0 seconds");
+    parts.push(`du_${seconds("duration", o.duration)}`);
+  }
+  if (o.videoCodec !== undefined) {
+    if (!["h264", "h265", "vp9", "av1"].includes(o.videoCodec)) throw new RangeError("videoCodec: h264, h265, vp9 or av1");
+    parts.push(`vc_${o.videoCodec}`);
+  }
+  if (o.bitRate !== undefined) parts.push(`br_${bitRate(o.bitRate)}`);
+  if (o.fps !== undefined) {
+    if (typeof o.fps !== "number" || !(o.fps >= 1 && o.fps <= 60)) throw new RangeError("fps must be 1..60");
+    parts.push(`fps_${Math.round(o.fps * 1000) / 1000}`);
+  }
+  if (o.mute) parts.push("ac_none");
+  if (o.volume !== undefined) parts.push(`e_volume:${int("volume", o.volume, -100, 400)}`);
+  if (o.streaming !== undefined) {
+    if (o.streaming !== "hls" && o.streaming !== "dash") throw new RangeError('streaming: "hls" or "dash"');
+    if (o.format) throw new RangeError("streaming: no format (the stream has its own)");
+    parts.push(`sp_${o.streaming}`);
+  }
   if (o.format) parts.push(`f_${o.format}`);
   if (o.quality !== undefined) parts.push(o.quality === "auto" ? "q_auto" : `q_${int("quality", o.quality, 1, 100)}`);
   if (o.defaultImage) {
@@ -220,6 +254,28 @@ export function transformation(o = {}) {
   const layers = o.overlay === undefined ? [] : Array.isArray(o.overlay) ? o.overlay : [o.overlay];
   if (layers.length > 5) throw new RangeError("overlay: at most 5 layers");
   return [parts.join(","), ...layers.map(layer)].filter(Boolean).join("/");
+}
+
+// 1.5 -> "1.5" (seconds, at most 3 decimals, as the server reads them)
+function seconds(name, v) {
+  if (typeof v !== "number" || !(v >= 0 && v < 1e6)) throw new RangeError(`${name}: seconds 0..999999`);
+  const t = Math.round(v * 1000) / 1000;
+  return String(t);
+}
+
+// 96000 -> "96k", "2m" -> "2m"
+function bitRate(v) {
+  if (typeof v === "string") {
+    const m = /^([0-9]{1,5})(k|m)?$/.exec(v);
+    if (!m) throw new RangeError('bitRate: bits per second, or like "800k" / "2m"');
+    const n = Number(m[1]) * (m[2] === "k" ? 1e3 : m[2] === "m" ? 1e6 : 1);
+    if (n < 16000 || n > 1e8) throw new RangeError("bitRate: 16k..100m");
+    return v;
+  }
+  if (!Number.isInteger(v) || v < 16000 || v > 1e8) throw new RangeError("bitRate: 16000..100000000 bits per second");
+  if (v % 1e6 === 0) return `${v / 1e6}m`;
+  if (v % 1e3 === 0) return `${v / 1e3}k`;
+  return String(v);
 }
 
 const LAYER_GRAVITY = ["center", "north", "north_east", "east", "south_east", "south", "south_west", "west", "north_west"];

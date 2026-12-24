@@ -50,6 +50,8 @@ class Error : public std::runtime_error {
 // what the API returns for an image (the full JSON stays in `raw`)
 struct Image {
     std::string id, url, versionUrl, format, mime, folder, access, originalName, placeholder, hash;
+    std::string kind = "image";      // imagepp 0.19: "image" | "video" | "audio"
+    std::int64_t durationMs = 0;     // videos / sounds (and one loop of an animation)
     int version = 1, width = 0, height = 0;
     std::int64_t bytes = 0, createdAt = 0, updatedAt = 0, deletedAt = 0;
     std::vector<std::string> tags;
@@ -85,6 +87,7 @@ struct SearchQuery {
     std::string moderation;   // "" | "pending" | "approved" | "rejected" (imagepp 0.13)
     std::string thumb;        // imagepp 0.15: e.g. "w_160,h_160,c_fill" -> raw["thumbnailUrl"] on each image
     std::string ocr;          // imagepp 0.18: the text read from the picture contains
+    std::string kind;         // imagepp 0.19: "" | "image" | "video" | "audio"
     int limit = 0, offset = 0;
 };
 
@@ -111,6 +114,15 @@ struct Picture {
 // a part to paint out: fractions 0..1 of the picture
 struct Box {
     double left = 0, top = 0, width = 0, height = 0;
+};
+
+// a big video / sound sent in pieces (imagepp 0.19 resumable upload, tus 1.0)
+struct LargeUploadOptions {
+    std::size_t chunkSize = 8 * 1024 * 1024;  // at most the server's UPLOAD_CHUNK_SIZE (413 halves it)
+    std::function<void(std::int64_t sent, std::int64_t total)> onProgress;
+    std::function<void(const std::string &uploadUrl)> onSession;  // keep it to go on later with resumeUrl
+    std::string resumeUrl;                                       // go on with an earlier upload of the same file
+    int retries = 5;                                             // per piece, after network errors
 };
 
 struct UrlOptions {
@@ -195,6 +207,18 @@ class Client {
     // the dashboard editor's steps, in order: [{"improve": 70}, {"backgroundRemoval": true},
     // {"removeObject": {"boxes": [[l, t, w, h]]}}]; maxSide > 0: a smaller preview. Nothing is kept.
     Pending<Picture> aiEdit(const std::string &id, const Json &steps, int maxSide = 0) const;
+
+    // ---- videos and sounds (imagepp 0.19)
+    // a big file in pieces; a dropped connection re-sends only the piece that failed. BLOCKING: call it
+    // outside an event loop (a worker thread, a command-line program); never inside a Drogon handler.
+    Image uploadLarge(const std::string &filePath, const UploadOptions &o = {}, const LargeUploadOptions &l = {}) const;
+    void cancelUpload(const std::string &uploadUrl) const;  // blocking too; frees an unfinished upload
+    // queue video results ahead: {"id", "results": [{"transformation", "url", "status", "error"?}]}
+    Pending<Json> prepare(const std::string &id, const std::vector<std::string> &transformations) const;
+    Pending<Json> mediaJobs() const;  // {"available", "backend", "waiting", "active", "failed"}
+    // URLs (local): a video's poster, a sound's waveform, an HLS / DASH stream
+    std::string posterUrl(const std::string &id, const std::string &transformation = "", int version = 0) const;
+    std::string streamUrl(const std::string &id, const std::string &kind = "hls", int version = 0) const;
 
     // anything else: request("GET", "/api/v1/audit")
     Pending<Json> request(const std::string &method, const std::string &path, const Json &body = Json()) const;

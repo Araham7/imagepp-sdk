@@ -5,7 +5,9 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <fstream>
 #include <regex>
+#include <thread>
 
 namespace imagepp {
 
@@ -169,6 +171,8 @@ Image Image::fromJson(const Json &j) {
     i.updatedAt = j["updatedAt"].asInt64();
     i.deletedAt = j["deletedAt"].asInt64();
     i.reused = j["reused"].asBool();
+    if (j["kind"].isString()) i.kind = j["kind"].asString();
+    i.durationMs = j["duration"].isNumeric() ? j["duration"].asInt64() : 0;
     for (const auto &t : j["tags"]) i.tags.push_back(t.asString());
     for (const auto &d : j["duplicateOf"]) i.duplicateOf.push_back(d.asString());
     if (j["context"].isObject())
@@ -273,6 +277,7 @@ Pending<ImageList> Client::list(const SearchQuery &q) const {
     add("anyTag", join(q.anyTags, ","));
     add("format", q.format);
     add("access", q.access);
+    add("kind", q.kind);
     add("q", q.q);
     add("hash", q.hash);
     add("sort", q.sort);
@@ -382,6 +387,159 @@ Picture pictureOf(const axios::Response &r) {
     return p;
 }
 }  // namespace
+
+// ------------------------------------------------------------------ videos and sounds (imagepp 0.19)
+
+namespace {
+std::string base64(const std::string &in) {
+    static const char *abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    std::size_t i = 0;
+    for (; i + 2 < in.size(); i += 3) {
+        unsigned v = (unsigned char)in[i] << 16 | (unsigned char)in[i + 1] << 8 | (unsigned char)in[i + 2];
+        out += abc[v >> 18 & 63];
+        out += abc[v >> 12 & 63];
+        out += abc[v >> 6 & 63];
+        out += abc[v & 63];
+    }
+    if (i + 1 == in.size()) {
+        unsigned v = (unsigned char)in[i] << 16;
+        out += abc[v >> 18 & 63];
+        out += abc[v >> 12 & 63];
+        out += "==";
+    } else if (i + 2 == in.size()) {
+        unsigned v = (unsigned char)in[i] << 16 | (unsigned char)in[i + 1] << 8;
+        out += abc[v >> 18 & 63];
+        out += abc[v >> 12 & 63];
+        out += abc[v >> 6 & 63];
+        out += '=';
+    }
+    return out;
+}
+}  // namespace
+
+Image Client::uploadLarge(const std::string &filePath, const UploadOptions &o, const LargeUploadOptions &l) const {
+    std::ifstream in(filePath, std::ios::binary | std::ios::ate);
+    if (!in) throw Error("uploadLarge: cannot open " + filePath, 0);
+    const std::int64_t size = static_cast<std::int64_t>(in.tellg());
+    if (size <= 0) throw Error("uploadLarge: the file is empty", 0);
+    std::size_t chunk = std::max<std::size_t>(64 * 1024, l.chunkSize);
+    auto any = [](int) { return true; };  // statuses are checked here
+    auto tus = [&] {
+        auto c = cfg();
+        c.headers.emplace_back("Tus-Resumable", "1.0.0");
+        c.validateStatus = any;
+        c.responseType = "text";
+        return c;
+    };
+    try {
+        std::string url = l.resumeUrl;
+        if (url.empty()) {
+            auto c = tus();
+            auto slash = filePath.find_last_of('/');
+            c.headers.emplace_back("Upload-Length", std::to_string(size));
+            c.headers.emplace_back("Upload-Metadata", "filename " + base64(slash == std::string::npos ? filePath : filePath.substr(slash + 1)));
+            auto r = axios::post(base_ + "/api/v1/uploads", axios::Body{}, c).get();
+            if (r.status != 201) throw Error(r.text.empty() ? "HTTP " + std::to_string(r.status) : r.text, r.status);
+            url = r.header("location");
+            if (url.rfind("http", 0) != 0) url = base_ + url;
+            if (l.onSession) l.onSession(url);
+        }
+        auto offsetNow = [&] {
+            auto r = axios::head(url, tus()).get();
+            if (r.status != 200 && r.status != 204)
+                throw Error(r.status == 404 ? "the upload expired; start again" : "HTTP " + std::to_string(r.status), r.status);
+            return std::stoll(r.header("upload-offset"));
+        };
+        std::int64_t offset = l.resumeUrl.empty() ? 0 : offsetNow();
+        int tries = 0;
+        if (l.onProgress) l.onProgress(offset, size);
+        while (offset < size) {
+            std::string piece(static_cast<std::size_t>(std::min<std::int64_t>(static_cast<std::int64_t>(chunk), size - offset)), '\0');
+            in.clear();
+            in.seekg(offset);
+            in.read(piece.data(), static_cast<std::streamsize>(piece.size()));
+            auto c = tus();
+            c.headers.emplace_back("Upload-Offset", std::to_string(offset));
+            axios::Response r;
+            try {
+                r = axios::patch(url, axios::Raw{std::move(piece), "application/offset+octet-stream"}, c).get();
+            } catch (const axios::Error &e) {
+                if (e.status() || ++tries > l.retries) throw;
+                std::this_thread::sleep_for(std::chrono::milliseconds(std::min(30000, 500 << tries)));
+                try {
+                    offset = offsetNow();
+                } catch (...) {
+                }
+                continue;
+            }
+            if (r.status == 204) {
+                offset = std::stoll(r.header("upload-offset"));
+                tries = 0;
+                if (l.onProgress) l.onProgress(offset, size);
+            } else if (r.status == 409) {
+                offset = offsetNow();
+            } else if (r.status == 413 && chunk > 64 * 1024) {
+                chunk = std::max<std::size_t>(64 * 1024, chunk / 2);
+            } else {
+                Json body;
+                try {
+                    body = axios::parseJson(r.text);
+                } catch (...) {
+                }
+                throw Error(body["error"].isString() ? body["error"].asString() : "HTTP " + std::to_string(r.status), r.status, body);
+            }
+        }
+        axios::Multipart mp;
+        mp.fields.emplace_back("upload", url.substr(url.find_last_of('/') + 1));
+        for (const auto &[k, v] : uploadFields(o)) mp.fields.emplace_back(k, v);
+        auto c = cfg();
+        c.timeout = std::max(timeoutMs_, 600000.0);
+        return Image::fromJson(axios::post(base_ + "/api/v1/upload", std::move(mp), c).get().data);
+    } catch (const axios::Error &e) {
+        throw toError(e);
+    }
+}
+
+void Client::cancelUpload(const std::string &uploadUrl) const {
+    auto c = cfg();
+    c.headers.emplace_back("Tus-Resumable", "1.0.0");
+    c.validateStatus = [](int s) { return (s >= 200 && s < 300) || s == 404; };
+    try {
+        axios::del(uploadUrl, c).get();
+    } catch (const axios::Error &e) {
+        throw toError(e);
+    }
+}
+
+Pending<Json> Client::prepare(const std::string &id, const std::vector<std::string> &transformations) const {
+    Json list(::Json::arrayValue);
+    for (const auto &t : transformations) list.append(t);
+    Json body(::Json::objectValue);
+    body["transformations"] = list;
+    return {axios::post(base_ + "/api/v1/images/" + axios::encodeURIComponent(id) + "/prepare", body, cfg()), jsonOf};
+}
+
+Pending<Json> Client::mediaJobs() const { return {axios::get(base_ + "/api/v1/media/jobs", cfg()), jsonOf}; }
+
+std::string Client::posterUrl(const std::string &id, const std::string &transformation, int version) const {
+    // f_jpg goes into the first component (layers after a '/' stay as they are)
+    std::string t = transformation;
+    auto slash = t.find('/');
+    std::string first = t.substr(0, slash), rest = slash == std::string::npos ? "" : t.substr(slash);
+    if (first.rfind("l_", 0) == 0) {
+        rest = "/" + t;
+        first.clear();
+    }
+    static const std::regex hasFormat("(^|,)f_");
+    if (!std::regex_search(first, hasFormat)) first += (first.empty() ? "" : ",") + std::string("f_jpg");
+    return url(id, first + rest, version);
+}
+
+std::string Client::streamUrl(const std::string &id, const std::string &kind, int version) const {
+    if (kind != "hls" && kind != "dash") throw std::invalid_argument("streamUrl: \"hls\" or \"dash\"");
+    return url(id, "sp_" + kind, version);
+}
 
 Pending<Json> Client::ai() const { return {axios::get(base_ + "/api/v1/ai", cfg()), jsonOf}; }
 

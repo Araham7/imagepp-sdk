@@ -35,6 +35,7 @@ background:color-mix(in srgb,var(--ipp-danger) 10%,var(--ipp-bg));color:var(--ip
 border-radius:10px;background:var(--ipp-bg)}
 .ipp-thumb{width:48px;height:48px;border-radius:8px;object-fit:cover;background:var(--ipp-surface)}
 .ipp-thumb-pdf{display:inline-flex;align-items:center;justify-content:center;flex:none;font:700 12px/1 system-ui,sans-serif;color:#fff;background:#c62828;letter-spacing:.04em}
+.ipp-thumb-media{display:inline-flex;align-items:center;justify-content:center;flex:none;font:700 11px/1 system-ui,sans-serif;color:#fff;background:#37474f;letter-spacing:.02em}
 .ipp-meta{min-width:0}
 .ipp-name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ipp-status{font-size:12px;color:var(--ipp-muted)}

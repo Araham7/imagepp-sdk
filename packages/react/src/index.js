@@ -8,6 +8,8 @@
  *     <UploadWidget signUrl="/api/imagepp/sign" crop maxBytes="5mb" onUpload={(img) => save(img.id)} />
  *     <ImageEditor id={photo.id} version={photo.version} signUrl="/api/imagepp/sign" onSave={(img) => ...} />
  *     <PdfPreview id={doc.id} pages={doc.pages} width={720} />
+ *     <Video id={clip.id} width={640} height={360} formats={["webm", "mp4"]} />   (imagepp 0.19)
+ *     <Audio id={song.id} waveform />
  *     <AvatarUploader id={user.avatarId} name={user.name} signUrl="/api/imagepp/sign" />
  *   </ImageppProvider>
  *
@@ -16,6 +18,7 @@
 export { ImageppContext, ImageppProvider, useImageppUrl, Image, Avatar } from "./image.js";
 export { ImageEditor } from "./editor.js";
 export { PdfPreview, pdfPageTransformation } from "./pdf.js";
+export { Video, Audio, videoSources } from "./video.js";
 export { UploadWidget, AvatarUploader, Cropper, useImageppUpload } from "./widget.js";
 export * from "./upload.js";
 export * from "./crop.js";

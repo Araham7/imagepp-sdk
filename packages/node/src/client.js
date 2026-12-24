@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { open, readFile } from "node:fs/promises";
 import { basename } from "node:path";
 
 import {
@@ -54,6 +54,21 @@ export class ImageppError extends Error {
  * @property {(string | TransformOptions)[]} [eager] transformations to render right after upload ("t_avatar", { width: 64 } ...)
  * @property {"allow" | "reject" | "reuse"} [onDuplicate]
  * @property {string} [filename] file name shown back (bytes uploads)
+ * @property {boolean} [resumable] imagepp 0.19: send it in pieces (see uploadLarge); for big videos
+ */
+
+/**
+ * @typedef {UploadOptions & {
+ *   chunkSize?: number,
+ *   onProgress?: (sent: number, total: number) => void,
+ *   onSession?: (uploadUrl: string) => void,
+ *   resumeUrl?: string,
+ *   retries?: number,
+ *   signal?: AbortSignal,
+ * }} LargeUploadOptions
+ *   chunkSize: bytes per piece (default 8 MiB; the server's UPLOAD_CHUNK_SIZE is the most).
+ *   onSession: the upload's URL as soon as it exists; keep it to go on later with resumeUrl (same file).
+ *   retries: how often one piece is tried again after a network error (default 5, waiting longer each time).
  */
 
 /**
@@ -62,7 +77,8 @@ export class ImageppError extends Error {
  * @property {boolean} [recursive]
  * @property {string[]} [tags] has all of these
  * @property {string[]} [anyTags] has at least one of these
- * @property {"jpeg" | "png" | "webp"} [format]
+ * @property {"jpeg" | "png" | "webp" | "mp4" | "mp3" | string} [format]
+ * @property {"image" | "video" | "audio"} [kind] imagepp 0.19: only pictures, videos or sounds
  * @property {"public" | "private"} [access]
  * @property {"approved" | "pending" | "rejected"} [moderation] imagepp 0.13
  * @property {Record<string, string>} [context] { userId: "42" } (one key)
@@ -203,6 +219,17 @@ const now = () => Math.floor(Date.now() / 1000);
  *   imagepp.url(img.id, { transformation: { width: 96, height: 96, crop: "thumb", gravity: "face", radius: "max" } });
  *   imagepp.signedUrl(img.id, { transformation: "w_200", expiresIn: 600 });
  */
+async function errorOf(res) {
+  const text = await res.text().catch(() => "");
+  let data = text;
+  try {
+    data = text ? JSON.parse(text) : undefined;
+  } catch {
+    /* not JSON */
+  }
+  return new ImageppError(data?.error ?? `HTTP ${res.status}`, res.status, data);
+}
+
 export class Imagepp {
   config;
 
@@ -317,6 +344,7 @@ export class Imagepp {
    * @returns {Promise<ImageRecord>}
    */
   async upload(input, o = {}) {
+    if (o.resumable && !(typeof input === "string" && /^https?:\/\//i.test(input))) return this.uploadLarge(input, o);
     const form = new FormData();
     for (const [k, v] of Object.entries(this.uploadFields(o))) form.append(k, v);
     if (typeof input === "string" && /^https?:\/\//i.test(input)) {
@@ -326,6 +354,124 @@ export class Imagepp {
       form.append("file", blob, name);
     }
     return this.request("POST", "/api/v1/upload", { form });
+  }
+
+  /**
+   * A big video or sound, sent in pieces (imagepp 0.19, tus 1.0 resumable upload): a dropped connection
+   * re-sends only the piece that failed, and a crashed program can go on with `resumeUrl`. A file path is
+   * read piece by piece (never all in memory). Up to the server's MAX_MEDIA_SIZE (pictures too, up to it).
+   *   await imagepp.uploadLarge("./holiday.mp4", { folder: "videos", onProgress: (s, t) => console.log(s / t) })
+   * @param {Exclude<UploadInput, string> | string} input a file path, a Blob or bytes (not a URL)
+   * @param {LargeUploadOptions} [o={}]
+   * @returns {Promise<ImageRecord>}
+   */
+  async uploadLarge(input, o = {}) {
+    if (typeof input === "string" && /^https?:\/\//i.test(input)) throw new TypeError("uploadLarge: a file, not a URL (use upload)");
+    let size, name, read, close = async () => {};
+    if (typeof input === "string") {
+      const fh = await open(input, "r");
+      size = (await fh.stat()).size;
+      name = o.filename ?? basename(input);
+      read = async (offset, n) => {
+        const buf = new Uint8Array(n);
+        const { bytesRead } = await fh.read(buf, 0, n, offset);
+        return buf.subarray(0, bytesRead);
+      };
+      close = () => fh.close();
+    } else {
+      const { blob, name: nm } = await this.toBlob(input, o.filename);
+      size = blob.size;
+      name = nm;
+      read = async (offset, n) => new Uint8Array(await blob.slice(offset, offset + n).arrayBuffer());
+    }
+    try {
+      if (size <= 0) throw new ImageppError("uploadLarge: the file is empty", 0);
+      let chunk = Math.max(64 * 1024, o.chunkSize ?? 8 * 1024 * 1024);
+      const tus = { "Tus-Resumable": "1.0.0" };
+      const b64 = (t) => Buffer.from(String(t), "utf8").toString("base64");
+      let url = o.resumeUrl;
+      if (!url) {
+        const res = await this.config.fetch(this.config.baseUrl + "/api/v1/uploads", {
+          method: "POST",
+          headers: { ...tus, ...this.authHeader(), "Upload-Length": String(size), "Upload-Metadata": "filename " + b64(name) },
+          signal: o.signal,
+        });
+        if (res.status !== 201) throw await errorOf(res);
+        url = new URL(res.headers.get("location"), this.config.baseUrl + "/").href;
+        o.onSession?.(url);
+      }
+      const offsetNow = async () => {
+        const res = await this.config.fetch(url, { method: "HEAD", headers: tus, signal: o.signal });
+        if (!res.ok) throw new ImageppError(res.status === 404 ? "imagepp: the upload expired; start again" : `HTTP ${res.status}`, res.status);
+        return Number(res.headers.get("upload-offset"));
+      };
+      let offset = o.resumeUrl ? await offsetNow() : 0;
+      let tries = 0;
+      o.onProgress?.(offset, size);
+      while (offset < size) {
+        const piece = await read(offset, Math.min(chunk, size - offset));
+        let res;
+        try {
+          res = await this.config.fetch(url, {
+            method: "PATCH",
+            headers: { ...tus, "Upload-Offset": String(offset), "Content-Type": "application/offset+octet-stream" },
+            body: piece,
+            signal: o.signal,
+          });
+        } catch (e) {
+          if (o.signal?.aborted) throw new ImageppError("imagepp: aborted", 0);
+          if (++tries > (o.retries ?? 5)) throw new ImageppError(`imagepp: ${e.message}`, 0);
+          await new Promise((r) => setTimeout(r, Math.min(30000, 500 * 2 ** tries)));
+          offset = await offsetNow().catch(() => offset);
+          continue;
+        }
+        if (res.status === 204) {
+          offset = Number(res.headers.get("upload-offset"));
+          tries = 0;
+          o.onProgress?.(offset, size);
+        } else if (res.status === 409) {
+          offset = await offsetNow();  // the server has another offset (a piece arrived twice)
+        } else if (res.status === 413 && chunk > 64 * 1024) {
+          chunk = Math.max(64 * 1024, Math.floor(chunk / 2));  // the server takes smaller pieces
+        } else throw await errorOf(res);
+      }
+      const form = new FormData();
+      form.append("upload", url.split("/").pop());
+      for (const [k, v] of Object.entries(this.uploadFields(o))) form.append(k, v);
+      return await this.request("POST", "/api/v1/upload", { form, signal: o.signal, timeoutMs: Math.max(this.config.timeoutMs, 600000) });
+    } finally {
+      await close();
+    }
+  }
+
+  /**
+   * Stop an unfinished resumable upload and free its space on the server.
+   * @param {string} uploadUrl what onSession gave
+   * @returns {Promise<void>}
+   */
+  async cancelUpload(uploadUrl) {
+    const res = await this.config.fetch(uploadUrl, { method: "DELETE", headers: { "Tus-Resumable": "1.0.0", ...this.authHeader() } });
+    if (!res.ok && res.status !== 404) throw await errorOf(res);
+  }
+
+  /**
+   * Make video results ahead of time (imagepp 0.19): transcodes and HLS / DASH packages go to the
+   * server's queue; pictures (posters, waveforms) are made on their first request.
+   *   await imagepp.prepare("clip", ["h_720,f_mp4", { streaming: "hls" }])
+   * @param {string} id
+   * @param {(string | TransformOptions)[]} transformations up to 10
+   * @returns {Promise<{ id: string, results: { transformation: string, url: string, status: "queued" | "done" | "on request" | "failed", error?: string }[] }>}
+   */
+  prepare(id, transformations) {
+    return this.request("POST", `/api/v1/images/${encodeURIComponent(id)}/prepare`, { json: { transformations: transformations.map(txText) } });
+  }
+
+  /**
+   * The video job queue (imagepp 0.19): { available, backend: "memory" | "redis", waiting, active, failed }.
+   * @returns {Promise<Record<string, unknown>>}
+   */
+  mediaJobs() {
+    return this.request("GET", "/api/v1/media/jobs");
   }
 
   /**
@@ -368,6 +514,7 @@ export class Imagepp {
       anyTag: q.anyTags?.join(","),
       format: q.format,
       access: q.access,
+      kind: q.kind,
       moderation: q.moderation,
       q: q.q,
       ocr: q.ocr,

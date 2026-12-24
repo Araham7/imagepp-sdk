@@ -5,14 +5,16 @@
  * @property {string} url latest version: /img/<id> (short browser cache)
  * @property {string} versionUrl this exact version: /img/v<n>/<id> (cached for a year)
  * @property {number} version
- * @property {"jpeg" | "png" | "webp" | "gif" | "pdf" | string} format
+ * @property {"jpeg" | "png" | "webp" | "gif" | "pdf" | "mp4" | "mov" | "webm" | "mkv" | "mp3" | "m4a" | "wav" | "ogg" | "flac" | string} format
  * @property {string} mime
  * @property {number} width
  * @property {number} height for a PDF: the first page's size in points (72 per inch)
  * @property {number} bytes
  * @property {number} [pages] frames of an animation / pages of a PDF (only when more than 1)
  * @property {boolean} [animated] an animated GIF / WebP
- * @property {number} [duration] animations: one loop in milliseconds
+ * @property {"image" | "video" | "audio"} [kind] imagepp 0.19: what the file is (pictures: "image")
+ * @property {MediaInfo} [media] imagepp 0.19: videos and sounds only
+ * @property {number} [duration] animations: one loop in milliseconds; videos / sounds: their length in milliseconds
  * @property {number} [loop] animations: times to play, 0 = forever
  * @property {string} originalName
  * @property {number} createdAt
@@ -54,4 +56,17 @@ export {};
  * @property {{ text: string, confidence: number, words: number }} [text] the text in the picture
  * @property {{ score: number, decision: "approved" | "pending" | "rejected", model: string }} [moderation] 0 = safe .. 1
  * @property {string[]} [errors]
+ */
+
+/**
+ * A video or sound (imagepp 0.19), as ffprobe saw it after the metadata was removed.
+ * @typedef {Object} MediaInfo
+ * @property {number} durationMs
+ * @property {number} [fps]
+ * @property {number} [rotation] 0 / 90 / 180 / 270 (width / height are already as shown)
+ * @property {number} [bitrate] bits per second
+ * @property {string} [videoCodec] "h264", "hevc", "vp9", "av1" ...
+ * @property {string} [audioCodec] "aac", "opus", "mp3" ...
+ * @property {number} [audioChannels]
+ * @property {number} [sampleRate]
  */

@@ -58,6 +58,20 @@ co_await ip.replace(id, "/tmp/edited.jpg", 3);     // only if v3 is still curren
 auto f = ip.signReplace(id, 3);                    // a browser posts these + "file" to uploadEndpoint()
 ```
 
+Videos and sounds (imagepp 0.19+):
+
+```cpp
+// a big file in pieces (resumable). Blocking: a worker thread or a command-line program, not a handler.
+auto clip = ip.uploadLarge("/data/holiday.mp4", {.folder = "videos"},
+                           {.onProgress = [](std::int64_t sent, std::int64_t total) { std::printf("%lld/%lld\n", (long long)sent, (long long)total); }});
+// clip.kind == "video", clip.durationMs
+co_await ip.prepare(clip.id, {"h_720,f_mp4", "sp_hls"});   // queue the slow work ahead
+ip.url(clip.id, "w_640,du_10,f_mp4");                      // a transcode
+ip.posterUrl(clip.id, "w_640,so_2");                       // .../w_640,so_2,f_jpg/<id>
+ip.streamUrl(clip.id);                                     // .../sp_hls/<id> (HLS playlist), "dash" for DASH
+auto vids = co_await ip.list({.kind = "video"});
+```
+
 AI on the server's CPU (imagepp 0.18; `ai()` says which features have their model):
 
 ```cpp

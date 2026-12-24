@@ -151,6 +151,57 @@ export function dprSrcSet(baseUrl, id, t, dprs = [1, 2, 3], version) {
     .join(", ");
 }
 
+// options for a still: the given ones with a picture format (default jpg)
+function still(t, format) {
+  const o = typeof t === "string" ? null : { ...(t || {}) };
+  if (o) {
+    if (o.format && !["jpg", "png", "webp", "avif", "auto"].includes(o.format)) throw new RangeError("poster: format jpg, png, webp or avif");
+    return transformation({ ...o, format: o.format && o.format !== "auto" ? o.format : format });
+  }
+  if (/(^|,)f_/.test(t)) return t;
+  return t ? `${t},f_${format}` : `f_${format}`;
+}
+
+/**
+ * A poster (one frame as a picture) of a video (imagepp 0.19). startOffset picks the frame (default: a
+ * moment near the start); size, crop, radius, effects and overlays work as on pictures.
+ *   posterUrl(base, "clip", { width: 640, startOffset: 2 })  ->  …/img/w_640,so_2,f_jpg/clip
+ * @param {string} baseUrl
+ * @param {string} id
+ * @param {string | TransformOptions} [t]
+ * @param {number} [version]
+ * @returns {string}
+ */
+export function posterUrl(baseUrl, id, t = {}, version) {
+  return imageUrl(baseUrl, id, { transformation: still(t, "jpg"), version });
+}
+
+/**
+ * A waveform picture of a sound (or of a video's sound): fl_waveform, PNG by default.
+ * @param {string} baseUrl
+ * @param {string} id
+ * @param {{ width?: number, height?: number, color?: string, background?: string, format?: "png" | "jpg" | "webp" }} [o]
+ * @param {number} [version]
+ * @returns {string}
+ */
+export function waveformUrl(baseUrl, id, o = {}, version) {
+  return imageUrl(baseUrl, id, { transformation: transformation({ ...o, waveform: true, format: o.format || "png" }), version });
+}
+
+/**
+ * An adaptive stream of a video: the HLS playlist (.m3u8, default) or the DASH manifest (.mpd).
+ * Play HLS with <video src> on Safari / iOS, or hls.js elsewhere; DASH with dash.js.
+ * @param {string} baseUrl
+ * @param {string} id
+ * @param {"hls" | "dash"} [kind="hls"]
+ * @param {Omit<TransformOptions, "format" | "streaming">} [t] e.g. an overlay, or a trim
+ * @param {number} [version]
+ * @returns {string}
+ */
+export function streamUrl(baseUrl, id, kind = "hls", t = {}, version) {
+  return imageUrl(baseUrl, id, { transformation: transformation({ ...t, streaming: kind }), version });
+}
+
 /**
  * @typedef {Object} ImageppUrls
  * @property {string} baseUrl
@@ -158,6 +209,9 @@ export function dprSrcSet(baseUrl, id, t, dprs = [1, 2, 3], version) {
  * @property {function(name: string, t?: string | TransformOptions): string} initials
  * @property {function(id: string, widths: number[], base?: Omit<TransformOptions, "width" | "dpr"> & { width?: number }, version?: number): string} srcSet
  * @property {function(id: string, t: string | TransformOptions, dprs?: number[], version?: number): string} dprSrcSet
+ * @property {function(id: string, t?: string | TransformOptions, version?: number): string} poster a video's poster
+ * @property {function(id: string, o?: Object, version?: number): string} waveform a sound's waveform picture
+ * @property {function(id: string, kind?: "hls" | "dash", t?: TransformOptions, version?: number): string} stream
  */
 
 /**
@@ -173,5 +227,8 @@ export function createImagepp(config) {
     initials: (name, t) => initialsUrl(baseUrl, name, t),
     srcSet: (id, widths, base, version) => srcSet(baseUrl, id, widths, base, version),
     dprSrcSet: (id, t, dprs, version) => dprSrcSet(baseUrl, id, t, dprs, version),
+    poster: (id, t, version) => posterUrl(baseUrl, id, t, version),
+    waveform: (id, o, version) => waveformUrl(baseUrl, id, o, version),
+    stream: (id, kind, t, version) => streamUrl(baseUrl, id, kind, t, version),
   };
 }

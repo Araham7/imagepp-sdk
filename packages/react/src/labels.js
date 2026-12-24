@@ -38,6 +38,15 @@ export const defaultLabels = {
   /** @param {number} n */
   pdfPages: (n) => `PDF, ${n} ${n === 1 ? "page" : "pages"}`,
   pdfBadge: "PDF",
+  videoBadge: "Video",
+  audioBadge: "Sound",
+  /** @param {"video" | "audio"} kind */
+  mediaAsIs: (kind) => (kind === "video" ? "video: uploaded as it is" : "sound: uploaded as it is"),
+  /** @param {number} ms */
+  mediaLength: (ms) => {
+    const t = Math.round(ms / 1000);
+    return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+  },
 
   // validation
   /** @param {string} name @param {string} accept */

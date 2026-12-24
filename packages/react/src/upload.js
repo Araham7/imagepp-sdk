@@ -25,6 +25,15 @@ const TYPE_NAMES = {
   "image/gif": "GIF",
   "image/avif": "AVIF",
   "application/pdf": "PDF",
+  "video/mp4": "MP4",
+  "video/quicktime": "MOV",
+  "video/webm": "WebM",
+  "video/x-matroska": "MKV",
+  "audio/mpeg": "MP3",
+  "audio/mp4": "M4A",
+  "audio/wav": "WAV",
+  "audio/ogg": "Ogg",
+  "audio/flac": "FLAC",
 };
 const EXT_TYPES = {
   jpg: "image/jpeg",
@@ -34,6 +43,18 @@ const EXT_TYPES = {
   gif: "image/gif",
   avif: "image/avif",
   pdf: "application/pdf",
+  mp4: "video/mp4",
+  m4v: "video/mp4",
+  mov: "video/quicktime",
+  webm: "video/webm",
+  mkv: "video/x-matroska",
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  oga: "audio/ogg",
+  opus: "audio/ogg",
+  flac: "audio/flac",
 };
 
 /**
@@ -78,7 +99,11 @@ export function parseBytes(v) {
  */
 export function describeAccept(accept) {
   return accept
-    .map((a) => TYPE_NAMES[a] ?? (a === "image/*" ? "images" : a.startsWith(".") ? a.slice(1).toUpperCase() : a))
+    .map(
+      (a) =>
+        TYPE_NAMES[a] ??
+        (a === "image/*" ? "images" : a === "video/*" ? "videos" : a === "audio/*" ? "sounds" : a.startsWith(".") ? a.slice(1).toUpperCase() : a),
+    )
     .join(", ");
 }
 
@@ -115,7 +140,8 @@ export function matchesAccept(file, accept) {
  * The real format, from the first bytes (a renamed text file is not an image).
  * @param {Blob} blob
  * @returns {Promise<string | null>} "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "image/avif" |
- *   "application/pdf" | null
+ *   "application/pdf" | "video/mp4" | "video/quicktime" | "video/webm" | "video/x-matroska" | "audio/mpeg" |
+ *   "audio/mp4" | "audio/wav" | "audio/ogg" | "audio/flac" | null
  */
 export async function sniffType(blob) {
   const b = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
@@ -126,6 +152,34 @@ export async function sniffType(blob) {
   if (s(0, "GIF8")) return "image/gif";
   if (s(4, "ftyp") && (s(8, "avif") || s(8, "avis"))) return "image/avif";
   if (s(0, "%PDF-")) return "application/pdf";
+  // imagepp 0.19: videos and sounds (the server checks codecs, length and size again)
+  if (s(4, "ftyp")) {
+    if (s(8, "M4A ") || s(8, "M4B ") || s(8, "M4P ")) return "audio/mp4";
+    if (s(8, "qt  ")) return "video/quicktime";
+    if (s(8, "heic") || s(8, "heix") || s(8, "mif1") || s(8, "msf1")) return null;
+    return "video/mp4";
+  }
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) {
+    // EBML: WebM or Matroska (the doctype is a few bytes in)
+    const head = new TextDecoder("latin1").decode(new Uint8Array(await blob.slice(0, 64).arrayBuffer()));
+    return head.includes("webm") ? "video/webm" : "video/x-matroska";
+  }
+  if (s(0, "ID3") || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0 && (b[1] & 0x06) !== 0)) return "audio/mpeg";
+  if (s(0, "RIFF") && s(8, "WAVE")) return "audio/wav";
+  if (s(0, "OggS")) return "audio/ogg";
+  if (s(0, "fLaC")) return "audio/flac";
+  return null;
+}
+
+/**
+ * Is this a video or sound type (imagepp 0.19)?
+ * @param {string | null | undefined} type
+ * @returns {"video" | "audio" | null}
+ */
+export function mediaKind(type) {
+  if (!type) return null;
+  if (type.startsWith("video/")) return "video";
+  if (type.startsWith("audio/")) return "audio";
   return null;
 }
 
@@ -186,10 +240,12 @@ export function webpAnimated(b) {
  * uploaded as it is so every frame survives) or "pdf" (uploaded as it is).
  * @param {Blob} blob
  * @param {string | null} type from sniffType()
- * @returns {Promise<{ kind: "image" | "animation" | "pdf", frames?: number }>}
+ * @returns {Promise<{ kind: "image" | "animation" | "pdf" | "video" | "audio", frames?: number }>}
  */
 export async function fileKind(blob, type) {
   if (type === "application/pdf") return { kind: "pdf" };
+  const media = mediaKind(type);
+  if (media) return { kind: media };
   if (type === "image/gif") {
     const frames = gifFrames(new Uint8Array(await blob.arrayBuffer()));
     return frames > 1 ? { kind: "animation", frames } : { kind: "image" };
@@ -303,8 +359,8 @@ export async function decodeImage(blob) {
  * @param {Rules} [rules]
  * @param {import("./labels.js").Labels} [labels]
  * @param {{ decode?: (blob: Blob) => Promise<DecodedImage> }} [o] decoder (tests)
- * @returns {Promise<{ ok: true, image: DecodedImage | null, kind: "image" | "animation" | "pdf", frames?: number } |
- *   { ok: false, rejection: Rejection }>} image is null for a PDF (no pixels in the browser)
+ * @returns {Promise<{ ok: true, image: DecodedImage | null, kind: "image" | "animation" | "pdf" | "video" | "audio", frames?: number } |
+ *   { ok: false, rejection: Rejection }>} image is null for a PDF, a video or a sound (no pixels in the browser)
  */
 export async function validateFile(file, rules = {}, labels = defaultLabels, o = {}) {
   const name = file.name || "file";
@@ -323,6 +379,7 @@ export async function validateFile(file, rules = {}, labels = defaultLabels, o =
   if (!realOk) return { ok: false, rejection: { code: "type", name, message: labels.badType(name, describeAccept(accept)) } };
   const kind = await fileKind(file, real);
   if (kind.kind === "pdf") return { ok: true, image: null, kind: "pdf" }; // the server checks pages and sizes
+  if (kind.kind === "video" || kind.kind === "audio") return { ok: true, image: null, kind: kind.kind }; // the server probes them
   let image;
   try {
     image = await (o.decode ?? decodeImage)(file);
@@ -446,6 +503,9 @@ export async function renderImage(image, o = {}) {
  * @property {(result: any, item: UploadItem) => void} [onUpload] one file is up: result = the image (id, url ...)
  * @property {(error: Error, item: UploadItem) => void} [onError]
  * @property {(items: UploadItem[]) => void} [onComplete] the queue went idle (everything up, failed or canceled)
+ * @property {number} [resumableAbove] imagepp 0.19: files bigger than this go up in pieces (resumable; default
+ *   8 MB, 0 = never). Needs a signed upload (getSignature / signUrl); the server's MAX_MEDIA_SIZE is the limit
+ * @property {number} [chunkSize] bytes per piece (default 8 MB; at most the server's UPLOAD_CHUNK_SIZE)
  * @property {() => XMLHttpRequest} [createXhr] (tests)
  * @property {typeof fetch} [fetch] (tests)
  * @property {import("./labels.js").Labels} [labels]
@@ -682,8 +742,106 @@ export class UploadQueue {
     this.send(it, sig, labels);
   }
 
+  /**
+   * Big files go up in pieces (imagepp 0.19 resumable uploads): from `resumableAbove` bytes (default
+   * 8 MB; 0 = never). A dropped connection re-sends only the piece that failed.
+   * @param {UploadItem} it
+   * @returns {boolean}
+   */
+  wantsResumable(it) {
+    const above = this.options.resumableAbove ?? 8 * 1024 * 1024;
+    return above > 0 && it.size > above;
+  }
+
+  /** @param {UploadItem} it @param {Signature} sig */
+  async sendResumable(it, sig, labels) {
+    const o = this.options;
+    const f = o.fetch ?? globalThis.fetch;
+    let stopped = false;
+    let xhr = null;
+    const handle = { abort: () => ((stopped = true), xhr?.abort()) };
+    this.running.set(it.id, handle);
+    const mine = () => this.running.get(it.id) === handle && !stopped;
+    this.patch(it.id, { status: "uploading" });
+    const base = sig.uploadUrl.replace(/\/upload(\?.*)?$/, "/uploads");
+    const b64 = (t) => btoa(unescape(encodeURIComponent(String(t))));
+    const meta = [`filename ${b64(it.name)}`];
+    for (const [k, v] of Object.entries(sig.fields)) if (v != null) meta.push(`${k} ${b64(v)}`);
+    const chunk = Math.max(64 * 1024, o.chunkSize ?? 8 * 1024 * 1024);
+    const piece = (url, offset) =>
+      new Promise((resolve, reject) => {
+        xhr = (o.createXhr ?? (() => new XMLHttpRequest()))();
+        xhr.open("PATCH", url);
+        xhr.setRequestHeader("Tus-Resumable", "1.0.0");
+        xhr.setRequestHeader("Upload-Offset", String(offset));
+        xhr.setRequestHeader("Content-Type", "application/offset+octet-stream");
+        xhr.upload.onprogress = (e) => {
+          if (!mine() || !e.lengthComputable) return;
+          const loaded = Math.min(it.size, offset + e.loaded);
+          this.patch(it.id, { loaded, progress: Math.min(0.99, loaded / it.size) });
+        };
+        xhr.onload = () => (xhr.status === 204 ? resolve(Number(xhr.getResponseHeader("Upload-Offset"))) : xhr.status === 409 ? resolve(-1) : reject(new UploadError(labels.server(xhr.status), xhr.status)));
+        xhr.onerror = () => reject(new UploadError(labels.network, 0));
+        xhr.onabort = () => reject(new UploadError("canceled", 0));
+        xhr.send(it.file.slice(offset, Math.min(it.size, offset + chunk)));
+      });
+    const json = async (res) => {
+      const text = await res.text();
+      try {
+        return JSON.parse(text);
+      } catch {
+        return undefined;
+      }
+    };
+    try {
+      const created = await f(base, {
+        method: "POST",
+        headers: { "Tus-Resumable": "1.0.0", "Upload-Length": String(it.size), "Upload-Metadata": meta.join(",") },
+      });
+      if (created.status !== 201) {
+        const body = await json(created);
+        throw new UploadError(body?.error ?? labels.server(created.status), created.status, body);
+      }
+      const url = new URL(created.headers.get("Location"), base).href;
+      let offset = 0;
+      let tries = 0;
+      while (offset < it.size) {
+        if (!mine()) return;
+        try {
+          const next = await piece(url, offset);
+          if (next < 0) {
+            const h = await f(url, { method: "HEAD", headers: { "Tus-Resumable": "1.0.0" } });
+            offset = Number(h.headers.get("Upload-Offset"));
+          } else offset = next;
+          tries = 0;
+        } catch (e) {
+          if (!mine()) return;
+          if (e.status || ++tries > 5) throw e;
+          await new Promise((r) => setTimeout(r, 500 * 2 ** tries));
+          const h = await f(url, { method: "HEAD", headers: { "Tus-Resumable": "1.0.0" } }).catch(() => null);
+          if (h && h.ok) offset = Number(h.headers.get("Upload-Offset"));
+        }
+      }
+      if (!mine()) return;
+      const form = new FormData();
+      form.append("upload", url.split("/").pop());
+      const res = await f(sig.uploadUrl, { method: "POST", body: form });
+      const body = await json(res);
+      if (!mine()) return;
+      this.running.delete(it.id);
+      if (!res.ok) return this.fail(it.id, new UploadError(body?.error ?? labels.server(res.status), res.status, body));
+      this.patch(it.id, { status: "done", progress: 1, loaded: it.size, result: body, error: undefined });
+      this.options.onUpload?.(body, /** @type {UploadItem} */ (this.get(it.id)));
+      this.pump();
+    } catch (e) {
+      if (!mine()) return;
+      this.fail(it.id, e instanceof UploadError ? e : new UploadError(labels.network, 0));
+    }
+  }
+
   /** @param {UploadItem} it @param {Signature} sig */
   send(it, sig, labels) {
+    if (this.wantsResumable(it)) return this.sendResumable(it, sig, labels);
     const xhr = (this.options.createXhr ?? (() => new XMLHttpRequest()))();
     this.running.set(it.id, xhr);
     const form = new FormData();

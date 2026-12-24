@@ -22,9 +22,10 @@ const HELP = `imagepp ${VERSION} — talk to an imagepp server
 Usage: imagepp <command> [options]
 
 Images
-  upload <file|dir|url>...   upload files (dirs: every .jpg/.jpeg/.png/.webp inside)
+  upload <file|dir|url>...   upload files (dirs: every .jpg/.jpeg/.png/.webp inside; --media: videos and sounds too)
        --folder f --tags a,b --access private --preset p --id x --eager t_avatar --on-duplicate reuse
-  list | search              --folder f --recursive --tag a,b --any-tag a,b --format png --q text
+       files over 8 MB (or --resumable) go up in pieces and resume after a dropped connection (imagepp 0.19)
+  list | search              --folder f --recursive --tag a,b --any-tag a,b --format png --kind video --q text
                              --ocr "text in the picture" --sort bytes --order asc --limit 20 --offset 0
   info <id>                  details of one image
   update <id>                --folder f --tags a,b --access public|private
@@ -37,6 +38,10 @@ Images
   versions <id>
   url <id>                   -t <transformation> [--image-version n] [--sign] [--expires seconds]
   initials <name>            -t <transformation>   (letters avatar URL)
+
+Videos and sounds (imagepp 0.19)
+  prepare <id> <transformation>...   make video results ahead (queued): "h_720,f_mp4" "sp_hls"
+  jobs                       the server's video job queue
 
 Organize
   folders [--prefix p]       folder tree with counts
@@ -86,6 +91,8 @@ Global options
 `;
 
 const IMAGE_EXT = new Set([".jpg", ".jpeg", ".png", ".webp"]);
+const MEDIA_EXT = new Set([".mp4", ".m4v", ".mov", ".webm", ".mkv", ".mp3", ".m4a", ".wav", ".ogg", ".oga", ".opus", ".flac"]);
+const BIG = 8 * 1024 * 1024;
 
 function csv(v) {
   return typeof v === "string" && v
@@ -126,10 +133,18 @@ function line(img) {
   const flags = [img.access === "private" ? "private" : "", img.version > 1 ? `v${img.version}` : "", mod]
     .filter(Boolean)
     .join(" ");
-  return `${img.id.padEnd(18)} ${String(img.width + "x" + img.height).padEnd(11)} ${img.format.padEnd(5)} ${kb(img.bytes).padStart(9)}  ${where}${img.originalName || ""}${tags}${flags ? "  (" + flags + ")" : ""}`;
+  const size = img.kind === "audio" ? "sound" : img.width + "x" + img.height;
+  const len = img.kind === "video" || img.kind === "audio" ? `  ${clock(img.duration)}` : "";
+  return `${img.id.padEnd(18)} ${String(size).padEnd(11)} ${img.format.padEnd(5)} ${kb(img.bytes).padStart(9)}  ${where}${img.originalName || ""}${len}${tags}${flags ? "  (" + flags + ")" : ""}`;
 }
 
-async function expandInputs(inputs) {
+// 3000 -> "0:03"
+function clock(ms) {
+  const t = Math.round((ms || 0) / 1000);
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+}
+
+async function expandInputs(inputs, media = false) {
   const out = [];
   for (const i of inputs) {
     if (/^https?:\/\//i.test(i)) {
@@ -141,7 +156,8 @@ async function expandInputs(inputs) {
     if (s.isDirectory()) {
       for (const e of await readdir(i, { recursive: true })) {
         const p = join(i, String(e));
-        if (IMAGE_EXT.has(extname(p).toLowerCase()) && (await stat(p)).isFile()) out.push(p);
+        const ext = extname(p).toLowerCase();
+        if ((IMAGE_EXT.has(ext) || (media && MEDIA_EXT.has(ext))) && (await stat(p)).isFile()) out.push(p);
       }
     } else out.push(i);
   }
@@ -210,6 +226,9 @@ async function main(argv) {
       improve: { type: "string" },
       "remove-background": { type: "boolean" },
       "max-side": { type: "string" },
+      kind: { type: "string" },
+      media: { type: "boolean" },
+      resumable: { type: "boolean" },
     },
   });
   const [cmd, ...args] = positionals;
@@ -259,6 +278,8 @@ async function main(argv) {
     "analyze",
     "remove-object",
     "ai-edit",
+    "prepare",
+    "jobs",
   ];
   if (!KNOWN.includes(cmd)) throw new UsageError(`unknown command "${cmd}" (imagepp --help)`);
   const c = new Imagepp(o.url ? { url: o.url } : {});
@@ -270,13 +291,13 @@ async function main(argv) {
   switch (cmd) {
     case "upload": {
       need(1, "upload <file|dir|url>...");
-      const files = await expandInputs(args);
+      const files = await expandInputs(args, o.media);
       if (o.id && files.length > 1) throw new UsageError("--id works with one file only");
       let failed = 0;
       const results = [];
       await pool(files, Number(o.concurrency ?? 4), async (f) => {
         try {
-          const img = await c.upload(f, {
+          const opts = {
             id: o.id,
             folder: o.folder,
             tags: csv(o.tags),
@@ -284,7 +305,20 @@ async function main(argv) {
             preset: o.preset,
             eager: o.eager ? o.eager.split("|") : undefined,
             onDuplicate: o["on-duplicate"],
-          });
+          };
+          const local = !/^https?:\/\//i.test(f);
+          const size = local ? (await stat(f)).size : 0;
+          let shown = -1;
+          const img =
+            local && (o.resumable || size > BIG)
+              ? await c.uploadLarge(f, {
+                  ...opts,
+                  onProgress: (sent, total) => {
+                    const pct = Math.floor((sent / total) * 10) * 10;
+                    if (!o.json && pct !== shown && process.stderr.isTTY) process.stderr.write(`  ${f}: ${(shown = pct)}%\n`);
+                  },
+                })
+              : await c.upload(f, opts);
           results.push(img);
           if (!o.json)
             console.log(
@@ -308,6 +342,7 @@ async function main(argv) {
         tags: csv(o.tag),
         anyTags: csv(o["any-tag"]),
         format: o.format,
+        kind: o.kind,
         access: o.access,
         q: o.q,
         ocr: o.ocr,
@@ -320,6 +355,22 @@ async function main(argv) {
       out(r, () => {
         for (const img of r.images) console.log(line(img));
         console.log(`${r.count} of ${r.total}`);
+      });
+      return 0;
+    }
+    case "prepare": {
+      need(2, "prepare <id> <transformation>...");
+      const r = await c.prepare(args[0], args.slice(1));
+      out(r, () => {
+        for (const x of r.results) console.log(`${x.status.padEnd(10)} ${x.transformation}  ${x.error ?? x.url}`);
+      });
+      return r.results.some((x) => x.status === "failed") ? 1 : 0;
+    }
+    case "jobs": {
+      const r = await c.mediaJobs();
+      out(r, () => {
+        if (!r.available) return console.log("video / sound: off on this server (no ffmpeg)");
+        console.log(`queue: ${r.backend}  waiting ${r.waiting}  active ${r.active}  failed ${r.failed}`);
       });
       return 0;
     }

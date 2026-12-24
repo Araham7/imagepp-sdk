@@ -217,3 +217,37 @@ test("pages, PDF density, animations (imagepp 0.11)", () => {
     "http://x/img/w_300,pg_2,f_jpg/AbCdEfGh12345678",
   );
 });
+
+test("video and sound options (imagepp 0.19)", () => {
+  assert.equal(
+    transformation({ width: 640, startOffset: 1.5, duration: 10, format: "mp4", quality: 70 }),
+    "w_640,so_1.5,du_10,f_mp4,q_70",
+  );
+  assert.equal(transformation({ height: 360, videoCodec: "vp9", bitRate: 800000, fps: 24, format: "webm" }), "h_360,vc_vp9,br_800k,fps_24,f_webm");
+  assert.equal(transformation({ format: "mp3", bitRate: "96k", mute: false, volume: 50 }), "br_96k,e_volume:50,f_mp3");
+  assert.equal(transformation({ mute: true, endOffset: 4, width: 320 }), "w_320,eo_4,ac_none");
+  assert.equal(transformation({ waveform: true, width: 800, height: 120, color: "4f46e5", format: "png" }), "fl_waveform,w_800,h_120,co_4f46e5,f_png");
+  assert.equal(transformation({ streaming: "hls", overlay: { image: "logo", gravity: "south_east" } }), "sp_hls/l_logo,g_south_east");
+  assert.equal(transformation({ bitRate: 2000000 }), "br_2m");
+  for (const bad of [
+    { duration: 0 },
+    { startOffset: -1 },
+    { videoCodec: "xvid" },
+    { bitRate: 1000 },
+    { bitRate: "fast" },
+    { fps: 0 },
+    { fps: 61 },
+    { volume: 500 },
+    { streaming: "rtmp" },
+    { streaming: "hls", format: "mp4" },
+  ])
+    assert.throws(() => transformation(bad), RangeError, JSON.stringify(bad));
+  const img = createImagepp({ baseUrl: "https://img.example.com/" });
+  assert.equal(img.poster("clip", { width: 640, startOffset: 2 }), "https://img.example.com/img/w_640,so_2,f_jpg/clip");
+  assert.equal(img.poster("clip", "w_320,c_fill"), "https://img.example.com/img/w_320,c_fill,f_jpg/clip");
+  assert.equal(img.poster("clip", { format: "webp" }, 3), "https://img.example.com/img/v3/f_webp/clip");
+  assert.throws(() => img.poster("clip", { format: "mp4" }), RangeError);
+  assert.equal(img.waveform("song", { width: 600, height: 100 }), "https://img.example.com/img/fl_waveform,w_600,h_100,f_png/song");
+  assert.equal(img.stream("clip"), "https://img.example.com/img/sp_hls/clip");
+  assert.equal(img.stream("clip", "dash", { duration: 30 }), "https://img.example.com/img/du_30,sp_dash/clip");
+});
