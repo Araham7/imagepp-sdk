@@ -221,7 +221,7 @@ class Client {
     std::string streamUrl(const std::string &id, const std::string &kind = "hls", int version = 0) const;
 
     // ---- video jobs and the Media Library inside a page (imagepp 0.21)
-    // [{"key", "imageId", "transformation", "state" (waiting | running | done | failed | cancelled), "error",
+    // [{"key", "imageId", "transformation", "state" (waiting | active | done | failed; active = running now), "error",
     //   "progress", "queuedAt", "startedAt", "finishedAt"}]
     Pending<Json> mediaJobsList() const;
     Pending<Json> retryMediaJob(const std::string &key) const;   // a failed one again (write; 404 if unknown)

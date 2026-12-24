@@ -504,7 +504,8 @@ export async function renderImage(image, o = {}) {
  * @property {(error: Error, item: UploadItem) => void} [onError]
  * @property {(items: UploadItem[]) => void} [onComplete] the queue went idle (everything up, failed or canceled)
  * @property {number} [resumableAbove] imagepp 0.19: files bigger than this go up in pieces (resumable; default
- *   8 MB, 0 = never). Needs a signed upload (getSignature / signUrl); the server's MAX_MEDIA_SIZE is the limit
+ *   8 MB, 0 = never). Needs a signed upload (getSignature / signUrl); the server's MAX_MEDIA_SIZE is the limit.
+ *   With only `preset` every file goes up in one request (up to the server's MAX_UPLOAD_SIZE)
  * @property {number} [chunkSize] bytes per piece (default 8 MB; at most the server's UPLOAD_CHUNK_SIZE)
  * @property {() => XMLHttpRequest} [createXhr] (tests)
  * @property {typeof fetch} [fetch] (tests)
@@ -744,12 +745,16 @@ export class UploadQueue {
 
   /**
    * Big files go up in pieces (imagepp 0.19 resumable uploads): from `resumableAbove` bytes (default
-   * 8 MB; 0 = never). A dropped connection re-sends only the piece that failed.
+   * 8 MB; 0 = never). A dropped connection re-sends only the piece that failed. Only signed uploads: an
+   * unsigned preset has no signature for the resumable endpoint, so its files go up in one request.
    * @param {UploadItem} it
+   * @param {Signature} [sig]
    * @returns {boolean}
    */
-  wantsResumable(it) {
+  wantsResumable(it, sig) {
     const above = this.options.resumableAbove ?? 8 * 1024 * 1024;
+    // resumable uploads need a key or signed fields: an unsigned preset goes up in one request
+    if (sig && !(sig.fields && sig.fields.signature)) return false;
     return above > 0 && it.size > above;
   }
 
@@ -841,7 +846,7 @@ export class UploadQueue {
 
   /** @param {UploadItem} it @param {Signature} sig */
   send(it, sig, labels) {
-    if (this.wantsResumable(it)) return this.sendResumable(it, sig, labels);
+    if (this.wantsResumable(it, sig)) return this.sendResumable(it, sig, labels);
     const xhr = (this.options.createXhr ?? (() => new XMLHttpRequest()))();
     this.running.set(it.id, xhr);
     const form = new FormData();

@@ -460,7 +460,7 @@ export class Imagepp {
    *   await imagepp.prepare("clip", ["h_720,f_mp4", { streaming: "hls" }])
    * @param {string} id
    * @param {(string | TransformOptions)[]} transformations up to 10
-   * @returns {Promise<{ id: string, results: { transformation: string, url: string, status: "queued" | "done" | "on request" | "failed", error?: string }[] }>}
+   * @returns {Promise<{ id: string, results: { transformation: string, url: string, status: "queued" | "ready" | "on request" | "failed", error?: string }[] }>}
    */
   prepare(id, transformations) {
     return this.request("POST", `/api/v1/images/${encodeURIComponent(id)}/prepare`, { json: { transformations: transformations.map(txText) } });
@@ -515,8 +515,8 @@ export class Imagepp {
   }
 
   /**
-   * The video jobs themselves (imagepp 0.21): waiting, running and the last finished ones on this server.
-   * @returns {Promise<{ key: string, imageId: string, transformation: string, state: "waiting" | "running" | "done" | "failed" | "cancelled", error: string, progress: number, queuedAt: number, startedAt: number, finishedAt: number }[]>}
+   * The video jobs themselves (imagepp 0.21): waiting, running ("active") and the last finished ones on this server.
+   * @returns {Promise<{ key: string, imageId: string, transformation: string, state: "waiting" | "active" | "done" | "failed", error: string, progress: number, queuedAt: number, startedAt: number, finishedAt: number }[]>}
    */
   async mediaJobsList() {
     return (await this.request("GET", "/api/v1/media/jobs?list=true")).jobs || [];

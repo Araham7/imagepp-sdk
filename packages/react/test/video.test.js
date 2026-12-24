@@ -32,6 +32,16 @@ test("<Video>: trim, poster second, no poster, streaming, src", () => {
   const wm = videoSources(B, { id: "clip", transformation: { overlay: { image: "logo", gravity: "south_east" } } });
   assert.equal(wm.sources[0].src, `${B}/img/f_mp4/l_logo,g_south_east/clip`);
   assert.equal(wm.poster, `${B}/img/f_jpg/l_logo,g_south_east/clip`);
+  // a stream gets only what sp_ takes (trim, overlay): imagepp answers 400 to a size, mute, effects ...
+  const st = videoSources(B, {
+    id: "clip",
+    streaming: "hls",
+    width: 640,
+    startOffset: 1,
+    duration: 2,
+    transformation: { mute: true, quality: 70, overlay: { image: "logo", gravity: "south_east" } },
+  });
+  assert.equal(st.stream, `${B}/img/so_1,du_2,sp_hls/l_logo,g_south_east/clip`);
 });
 
 test("<Audio>: the stored file, formats, waveform", () => {

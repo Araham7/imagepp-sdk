@@ -194,7 +194,8 @@ export function waveformUrl(baseUrl, id, o = {}, version) {
  * @param {string} baseUrl
  * @param {string} id
  * @param {"hls" | "dash"} [kind="hls"]
- * @param {Omit<TransformOptions, "format" | "streaming">} [t] e.g. an overlay, or a trim
+ * @param {Pick<TransformOptions, "startOffset" | "endOffset" | "duration" | "overlay" | "noWatermark">} [t] a trim and / or an
+ *   overlay (imagepp 0.21.1 or newer); the server picks the sizes, so other options are refused (400)
  * @param {number} [version]
  * @returns {string}
  */

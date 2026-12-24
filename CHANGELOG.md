@@ -5,6 +5,26 @@ starts at 0.1.0 and works with imagepp server 0.8.0+.
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-24
+
+For imagepp server 0.21.1. Bug fixes.
+
+### Fixed
+- `@imagepp/react` `UploadQueue`: with only an unsigned `preset`, files over `resumableAbove` (8 MB) went to
+  the resumable endpoint, which needs a signature, and failed with 401. Such files now go up in one request
+  again (as before 0.11); signed uploads still go up in pieces.
+- `@imagepp/react` `<Video streaming>` / `videoSources()`: the stream URL carried every option of
+  `transformation` (mute, quality, effects ...), which imagepp refuses on `sp_` (400). It now carries only
+  the trim (`startOffset`, `endOffset`, `duration`), `overlay` and `noWatermark`.
+- `@imagepp/js` `streamUrl()`: the doc now says which options a stream takes (a trim and an overlay; imagepp
+  0.21.1 or newer serves them).
+- `@imagepp/node` `mediaJobsList()` / C++ `mediaJobsList()`: the documented states are the server's
+  (`waiting | active | done | failed`; there was `running` and `cancelled`), and `prepare()` says `ready`
+  (it said `done`).
+
+### Changed
+- Every package is 0.13.1 and depends on `^0.13.1` of the others.
+
 ## [0.13.0] - 2026-12-24
 
 For imagepp server 0.21.

@@ -52,17 +52,9 @@ export function videoSources(baseUrl, p) {
     duration: p.duration ?? t.duration,
   };
   const url = (o) => imageUrl(baseUrl, p.id, { transformation: txText(o), version: p.version });
+  // a stream takes only a trim and an overlay (the server picks the sizes; anything else is a 400)
   const stream = p.streaming
-    ? url({
-        ...t,
-        ...trim,
-        streaming: p.streaming,
-        format: undefined,
-        quality: undefined,
-        width: undefined,
-        height: undefined,
-        crop: undefined,
-      })
+    ? url({ ...trim, overlay: t.overlay, noWatermark: t.noWatermark, streaming: p.streaming })
     : undefined;
   const formats = p.formats ?? ["mp4"];
   const sources = formats.map((f) => ({

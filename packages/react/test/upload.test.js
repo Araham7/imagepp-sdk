@@ -266,6 +266,23 @@ test("queue: signUrl asks your server; failures are reported; preset needs no si
   assert.deepEqual([...FakeXhr.all[0].form.keys()], ["preset", "file"]);
   assert.throws(() => new UploadQueue({}), /getSignature, signUrl or preset/);
   assert.throws(() => new UploadQueue({ preset: "x" }), /baseUrl/);
+
+  // a big file with only an unsigned preset: one multipart request, never the resumable endpoint (which
+  // needs a signature: it would answer 401)
+  FakeXhr.all = [];
+  const fetched = [];
+  const big = new UploadQueue({
+    preset: "avatars",
+    baseUrl: "https://img.test/",
+    createXhr: () => new FakeXhr(),
+    fetch: async (url) => (fetched.push(url), new Response("{}", { status: 500 })),
+  });
+  big.add([{ file: file(PNG, "big.png", "image/png", 20 * 1024 * 1024), name: "big.png" }]);
+  await tick();
+  assert.deepEqual(fetched, []);
+  assert.equal(FakeXhr.all.length, 1);
+  assert.equal(FakeXhr.all[0].url, "https://img.test/api/v1/upload");
+  assert.deepEqual([...FakeXhr.all[0].form.keys()], ["preset", "file"]);
 });
 
 test("queue: a bad signature answer is an error, not a crash", async () => {
