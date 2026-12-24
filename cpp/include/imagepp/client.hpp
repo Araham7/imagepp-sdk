@@ -84,6 +84,7 @@ struct SearchQuery {
     std::string contextKey, contextValue;
     std::string moderation;   // "" | "pending" | "approved" | "rejected" (imagepp 0.13)
     std::string thumb;        // imagepp 0.15: e.g. "w_160,h_160,c_fill" -> raw["thumbnailUrl"] on each image
+    std::string ocr;          // imagepp 0.18: the text read from the picture contains
     int limit = 0, offset = 0;
 };
 
@@ -98,6 +99,18 @@ struct EventBatch {
     std::vector<Event> events;
     std::int64_t lastId = 0;  // pass as `after` next time
     bool resync = false;      // events were missed (server restart / too far behind): reload what you show
+};
+
+// a picture the server made (imagepp 0.18 object removal / AI editing previews)
+struct Picture {
+    std::string bytes;
+    std::string contentType;  // "image/jpeg", "image/png", ...
+    int version = 0;          // the image version it was made from (aiEdit)
+};
+
+// a part to paint out: fractions 0..1 of the picture
+struct Box {
+    double left = 0, top = 0, width = 0, height = 0;
 };
 
 struct UrlOptions {
@@ -170,6 +183,19 @@ class Client {
     // live events after `after` (0 = from the oldest kept); waits up to `waitSeconds` (0..25) for the first.
     // Loop: auto b = co_await ip.pollEvents(last); for (auto &e : b.events) ...; last = b.lastId;
     Pending<EventBatch> pollEvents(std::int64_t after = 0, int waitSeconds = 25) const;
+    // ---- AI on the server's CPU (imagepp 0.18)
+    Pending<Json> ai() const;  // which features have their model, what is switched on, what is missing
+    // tasks: "tags", "ocr", "moderation" (empty = all the server has); apply: keep it + add the tags.
+    // -> {"image": {...}, "analysis": {...}}
+    Pending<Json> analyze(const std::string &id, const std::vector<std::string> &tasks = {}, bool apply = true) const;
+    // paint out boxes: a preview of the result (nothing kept)
+    Pending<Picture> removeObjectPreview(const std::string &id, const std::vector<Box> &boxes) const;
+    // ... or saved as the next version (ifVersion > 0: only if that is still current, else 409)
+    Pending<Image> removeObject(const std::string &id, const std::vector<Box> &boxes, int ifVersion = 0) const;
+    // the dashboard editor's steps, in order: [{"improve": 70}, {"backgroundRemoval": true},
+    // {"removeObject": {"boxes": [[l, t, w, h]]}}]; maxSide > 0: a smaller preview. Nothing is kept.
+    Pending<Picture> aiEdit(const std::string &id, const Json &steps, int maxSide = 0) const;
+
     // anything else: request("GET", "/api/v1/audit")
     Pending<Json> request(const std::string &method, const std::string &path, const Json &body = Json()) const;
 

@@ -25,6 +25,8 @@
  * @property {string} [placeholder] tiny blurred preview, a data: URI
  * @property {number} [deletedAt] set when the image is in the trash
  * @property {{ status: "approved" | "pending" | "rejected", by?: string, at?: number, reason?: string }} [moderation]
+ *   (imagepp 0.18: by "ai" when MODERATION=auto decided)
+ * @property {Analysis} [analysis] imagepp 0.18: what the AI found for this version
  *   imagepp 0.13+: pending / rejected images are not delivered (unless signed by a moderate / admin app)
  * @property {number} [purgeAt] trash listing only
  * @property {string[]} [duplicateOf] upload responses
@@ -41,3 +43,15 @@
  * @property {ImageRecord[]} images
  */
 export {};
+
+/**
+ * What the AI found (imagepp 0.18), for one version of an image.
+ * @typedef {Object} Analysis
+ * @property {number} version
+ * @property {number} at unix seconds
+ * @property {{ tag: string, score: number }[]} [tags] best first
+ * @property {string[]} [addedTags] which of them were added to the image's tags
+ * @property {{ text: string, confidence: number, words: number }} [text] the text in the picture
+ * @property {{ score: number, decision: "approved" | "pending" | "rejected", model: string }} [moderation] 0 = safe .. 1
+ * @property {string[]} [errors]
+ */

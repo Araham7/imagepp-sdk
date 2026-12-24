@@ -25,7 +25,7 @@ Images
   upload <file|dir|url>...   upload files (dirs: every .jpg/.jpeg/.png/.webp inside)
        --folder f --tags a,b --access private --preset p --id x --eager t_avatar --on-duplicate reuse
   list | search              --folder f --recursive --tag a,b --any-tag a,b --format png --q text
-                             --sort bytes --order asc --limit 20 --offset 0
+                             --ocr "text in the picture" --sort bytes --order asc --limit 20 --offset 0
   info <id>                  details of one image
   update <id>                --folder f --tags a,b --access public|private
   move <id>... --folder f    move images (bulk)
@@ -45,8 +45,15 @@ Organize
   tags rename <from> <to>    on every image (merges into an existing tag)
   tags delete <tag>          remove from every image
   bulk                       change every image matching filters (up to 1000; imagepp 0.15)
-       filters: --folder f --recursive --tag a,b --any-tag a,b --format png --access private --status pending --q text
+       filters: --folder f --recursive --tag a,b --any-tag a,b --format png --access private --status pending --q text --ocr text
        change:  --move-to f --add a,b --remove c --set-access public|private --delete   (--dry-run: only count)
+
+AI on the server's CPU (imagepp 0.18)
+  ai                         which AI features the server has, what is missing
+  analyze <id>...            tags, text in the picture, safety score   [--tasks tags,ocr,moderation] [--dry-run: don't keep]
+  remove-object <id>         --box left,top,width,height (fractions 0..1; repeat with ;) | --mask mask.png (white = remove)
+                             --out result.jpg (a preview), or --save [--image-version n] (a new version)
+  ai-edit <id> --out file    --improve 70 --remove-background --box ... --mask m.png [--max-side 1600] (in this order)
 
 Moderation (imagepp 0.13; needs the moderate or admin permission)
   moderation list            images waiting [--status pending|approved|rejected] [--folder f]
@@ -97,6 +104,16 @@ function num(v, name) {
 }
 
 class UsageError extends Error {}
+
+// "0.4,0.4,0.2,0.2;0.1,0.1,0.1,0.1" -> [[0.4, 0.4, 0.2, 0.2], [0.1, 0.1, 0.1, 0.1]]
+function boxesOf(v) {
+  return v.split(";").map((b) => {
+    const n = b.split(",").map(Number);
+    if (n.length !== 4 || n.some((x) => !Number.isFinite(x) || x < 0 || x > 1))
+      throw new UsageError(`--box: four fractions 0..1 "left,top,width,height" ("${b}")`);
+    return n;
+  });
+}
 
 function kb(n) {
   return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1024).toFixed(1)} KB`;
@@ -184,6 +201,15 @@ async function main(argv) {
       "set-access": { type: "string" },
       delete: { type: "boolean" },
       "dry-run": { type: "boolean" },
+      ocr: { type: "string" },
+      tasks: { type: "string" },
+      box: { type: "string" },
+      mask: { type: "string" },
+      out: { type: "string" },
+      save: { type: "boolean" },
+      improve: { type: "string" },
+      "remove-background": { type: "boolean" },
+      "max-side": { type: "string" },
     },
   });
   const [cmd, ...args] = positionals;
@@ -229,6 +255,10 @@ async function main(argv) {
     "usage",
     "events",
     "validate",
+    "ai",
+    "analyze",
+    "remove-object",
+    "ai-edit",
   ];
   if (!KNOWN.includes(cmd)) throw new UsageError(`unknown command "${cmd}" (imagepp --help)`);
   const c = new Imagepp(o.url ? { url: o.url } : {});
@@ -280,6 +310,7 @@ async function main(argv) {
         format: o.format,
         access: o.access,
         q: o.q,
+        ocr: o.ocr,
         sort: o.sort,
         order: o.order,
         limit: num(o.limit, "limit"),
@@ -422,6 +453,7 @@ async function main(argv) {
       if (o.access) query.access = o.access;
       if (o.status) query.moderation = o.status;
       if (o.q) query.q = o.q;
+      if (o.ocr) query.ocr = o.ocr;
       if (!Object.keys(query).length) throw new UsageError("bulk: give at least one filter (--folder, --tag, ...)");
       const body = { query };
       if (o["move-to"] !== undefined) body.folder = o["move-to"];
@@ -499,6 +531,65 @@ async function main(argv) {
             `${new Date(e.at * 1000).toLocaleTimeString()}  ${e.type.padEnd(22)} ${e.data.id ?? e.data.webhookId ?? ""}`,
           );
       }
+      return 0;
+    }
+    case "ai": {
+      const r = await c.ai();
+      out(r, () => {
+        if (!r.built) console.log("this server was built without the AI features");
+        for (const [k, f] of Object.entries(r.features))
+          console.log(`${k.padEnd(18)} ${f.available ? "yes" : "no "}${f.onUpload ? "  (on upload)" : ""}${f.auto ? "  (MODERATION=auto)" : ""}`);
+        for (const m of r.missing) console.log(`missing: ${m}`);
+      });
+      return 0;
+    }
+    case "analyze": {
+      need(1, "analyze <id>...");
+      const results = [];
+      for (const id of args) {
+        const r = await c.analyze(id, { tasks: csv(o.tasks), apply: !o["dry-run"] });
+        results.push(r);
+        if (!o.json) {
+          const a = r.analysis;
+          console.log(`${id}:`);
+          if (a.tags) console.log(`  tags  ${a.tags.map((t) => `${t.tag} ${Math.round(t.score * 100)}%`).join(", ") || "-"}`);
+          if (a.text) console.log(`  text  ${a.text.words ? JSON.stringify(a.text.text) : "-"}`);
+          if (a.moderation) console.log(`  safety score ${a.moderation.score} -> ${a.moderation.decision}`);
+          for (const e of a.errors ?? []) console.log(`  problem: ${e}`);
+        }
+      }
+      if (o.json) console.log(JSON.stringify(results.length === 1 ? results[0] : results, null, 2));
+      return 0;
+    }
+    case "remove-object": {
+      need(1, "remove-object <id> --box l,t,w,h | --mask file  (--out file | --save)");
+      if (!o.save && !o.out) throw new UsageError("remove-object: --out <file> for a preview, or --save for a new version");
+      const boxes = o.box ? boxesOf(o.box) : undefined;
+      const r = await c.removeObject(args[0], { boxes, mask: o.mask, save: o.save, ifVersion: num(o["image-version"], "image-version") });
+      if (o.save) out(r, () => console.log(`saved as version ${r.version}: ${r.versionUrl}`));
+      else {
+        await writeFile(o.out, r.bytes);
+        if (!o.json) console.log(`wrote ${o.out} (${kb(r.bytes.length)}, ${r.contentType})`);
+      }
+      return 0;
+    }
+    case "ai-edit": {
+      need(1, "ai-edit <id> --out file [--improve 70] [--remove-background] [--box l,t,w,h] [--mask m.png]");
+      if (!o.out) throw new UsageError("ai-edit: --out <file>");
+      // the order of the options on the command line is the order of the steps
+      const steps = [];
+      for (const a of argv) {
+        if (a === "--improve" || a.startsWith("--improve=")) steps.push({ improve: Number(o.improve) });
+        else if (a === "--remove-background") steps.push({ backgroundRemoval: true });
+        else if (a === "--box" || a.startsWith("--box=")) steps.push({ removeObject: { boxes: boxesOf(o.box) } });
+        else if (a === "--mask" || a.startsWith("--mask=")) steps.push({ removeObject: { mask: o.mask } });
+      }
+      if (!steps.length && o.improve) steps.push({ improve: Number(o.improve) });
+      if (!steps.length) throw new UsageError("ai-edit: give at least one of --improve, --remove-background, --box, --mask");
+      const r = await c.aiEdit(args[0], steps, { maxSide: num(o["max-side"], "max-side") });
+      await writeFile(o.out, r.bytes);
+      if (!o.json) console.log(`wrote ${o.out} (${kb(r.bytes.length)}, ${r.contentType}, from version ${r.version})`);
+      else console.log(JSON.stringify({ file: o.out, bytes: r.bytes.length, contentType: r.contentType, version: r.version }));
       return 0;
     }
     case "validate": {

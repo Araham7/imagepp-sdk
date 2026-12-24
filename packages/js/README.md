@@ -62,6 +62,9 @@ img.url(id, { transformation: { width: 800, effects: ["sepia", { vignette: 60 },
 img.url(id, { transformation: { effects: ["pixelateFaces"] } });          // hide faces (or { blurFaces: 800 })
 img.url(id, { transformation: { effects: [{ tint: { amount: 40, color: "ff8800" } }], angle: 15 } });
 img.url(id, { transformation: { width: 800, height: 800, crop: "pad", background: "blurred" } });
+// imagepp 0.18, AI on the server (needs its model): auto-enhance, transparent background
+img.url(id, { transformation: { width: 800, effects: [{ improve: 60 }] } });                    // e_improve:60
+img.url(id, { transformation: { width: 600, effects: ["backgroundRemoval"], format: "png" } });  // e_background_removal
 ```
 
 Up to 5, each once, applied in the order given: `"grayscale"`, `"sepia"`, `"negate"`, `"autoContrast"`,

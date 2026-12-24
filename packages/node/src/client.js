@@ -67,6 +67,7 @@ export class ImageppError extends Error {
  * @property {"approved" | "pending" | "rejected"} [moderation] imagepp 0.13
  * @property {Record<string, string>} [context] { userId: "42" } (one key)
  * @property {string} [q] id or file name contains
+ * @property {string} [ocr] imagepp 0.18: the text read from the picture contains
  * @property {string} [hash]
  * @property {number} [minWidth]
  * @property {number} [maxWidth]
@@ -94,6 +95,7 @@ export class ImageppError extends Error {
  * @property {"public" | "private"} [access]
  * @property {"approved" | "pending" | "rejected"} [moderation]
  * @property {string} [q]
+ * @property {string} [ocr] imagepp 0.18
  */
 
 /**
@@ -229,7 +231,8 @@ export class Imagepp {
    * @param {string} method
    * @param {string} path
    * @param {{ query?: Record<string, string | number | boolean | undefined>, json?: unknown, form?: FormData, auth?: boolean,
-   *   signal?: AbortSignal, timeoutMs?: number }} [o={}]
+   *   signal?: AbortSignal, timeoutMs?: number, raw?: boolean }} [o={}] raw: return { bytes, contentType, headers }
+   *   (a picture) instead of parsed JSON
    * @returns {Promise<T>}
    */
   async request(method, path, o = {}) {
@@ -264,6 +267,9 @@ export class Imagepp {
       o.signal?.removeEventListener("abort", stop);
     }
     if (res.status === 204) return undefined;
+    if (o.raw && res.ok) {
+      return { bytes: new Uint8Array(await res.arrayBuffer()), contentType: res.headers.get("content-type") ?? "", headers: res.headers };
+    }
     const text = await res.text();
     let data = text;
     try {
@@ -364,6 +370,7 @@ export class Imagepp {
       access: q.access,
       moderation: q.moderation,
       q: q.q,
+      ocr: q.ocr,
       hash: q.hash,
       minWidth: q.minWidth,
       maxWidth: q.maxWidth,
@@ -900,6 +907,82 @@ export class Imagepp {
       after = r.lastId;
     }
   }
+  // ------------------------------------------------------------------ AI (imagepp 0.18, on the server's CPU)
+
+  /**
+   * Which AI features the server has (their model is there), what is switched on, what is missing.
+   * @returns {Promise<{ built: boolean, modelsDir: string, missing: string[], queued: number, features: Record<string, any> }>}
+   */
+  ai() {
+    return this.request("GET", "/api/v1/ai");
+  }
+  /**
+   * Tags, the text in the picture and/or the moderation score, now.
+   * @param {string} id
+   * @param {{ tasks?: ("tags" | "ocr" | "moderation")[], apply?: boolean }} [o={}] tasks: default all the server has;
+   *   apply (default true): keep the result with the image and add the tags (moderation is only reported)
+   * @returns {Promise<{ image: ImageRecord, analysis: import("@imagepp/js").Analysis }>}
+   */
+  analyze(id, o = {}) {
+    const json = {};
+    if (o.tasks) json.tasks = o.tasks;
+    if (o.apply === false) json.apply = false;
+    return this.request("POST", `/api/v1/images/${encodeURIComponent(id)}/analyze`, { json, timeoutMs: Math.max(this.config.timeoutMs, 120000) });
+  }
+  /**
+   * Paint out part of a still image: boxes ([left, top, width, height], fractions 0..1) or a mask image
+   * (white = remove). save: true makes it the next version (ifVersion: only if that is still current);
+   * otherwise you get the picture back and nothing is kept.
+   * @param {string} id
+   * @param {{ boxes?: [number, number, number, number][], mask?: Exclude<UploadInput, string> | string, save?: boolean, ifVersion?: number }} o
+   * @returns {Promise<ImageRecord | { bytes: Uint8Array, contentType: string }>}
+   */
+  async removeObject(id, o) {
+    if (!o || Boolean(o.boxes) === Boolean(o.mask)) throw new TypeError("removeObject: give either boxes or mask");
+    const path = `/api/v1/images/${encodeURIComponent(id)}/remove-object`;
+    const timeoutMs = Math.max(this.config.timeoutMs, 120000);
+    const query = { save: o.save ? "true" : undefined, ifVersion: o.ifVersion };
+    if (o.mask) {
+      const { blob, name } = await this.toBlob(o.mask, "mask.png");
+      const form = new FormData();
+      form.append("mask", blob, name);
+      return this.request("POST", path, { form, query, raw: !o.save, timeoutMs });
+    }
+    return this.request("POST", path, { json: { boxes: o.boxes }, query, raw: !o.save, timeoutMs });
+  }
+  /**
+   * The AI steps in order on the current version (what the dashboard editor does); returns the picture,
+   * nothing is kept. Save it yourself with replace(id, bytes, { ifVersion }).
+   *   await imagepp.aiEdit(id, [{ improve: 70 }, { backgroundRemoval: true }, { removeObject: { boxes: [[0.4, 0.4, 0.2, 0.2]] } }])
+   * A removeObject mask may be bytes / a file path / a Blob: it is sent as a data: URL.
+   * @param {string} id
+   * @param {({ improve: number } | { backgroundRemoval: true } | { removeObject: { boxes?: number[][], mask?: Exclude<UploadInput, string> | string } })[]} steps
+   * @param {{ maxSide?: number }} [o={}] maxSide: a smaller preview (64..8000)
+   * @returns {Promise<{ bytes: Uint8Array, contentType: string, version: number }>}
+   */
+  async aiEdit(id, steps, o = {}) {
+    if (!Array.isArray(steps) || !steps.length) throw new TypeError("aiEdit: a list of steps");
+    const out = [];
+    for (const s of steps) {
+      if (s.removeObject?.mask !== undefined && typeof s.removeObject.mask !== "string") {
+        const { blob } = await this.toBlob(s.removeObject.mask);
+        const b64 = Buffer.from(await blob.arrayBuffer()).toString("base64");
+        out.push({ removeObject: { mask: "data:image/png;base64," + b64 } });
+      } else if (typeof s.removeObject?.mask === "string" && !s.removeObject.mask.startsWith("data:")) {
+        const b64 = (await readFile(s.removeObject.mask)).toString("base64");
+        out.push({ removeObject: { mask: "data:image/png;base64," + b64 } });
+      } else out.push(s);
+    }
+    const json = { steps: out };
+    if (o.maxSide) json.maxSide = o.maxSide;
+    const r = await this.request("POST", `/api/v1/images/${encodeURIComponent(id)}/ai-edit`, {
+      json,
+      raw: true,
+      timeoutMs: Math.max(this.config.timeoutMs, 120000),
+    });
+    return { bytes: r.bytes, contentType: r.contentType, version: Number(r.headers.get("x-image-version") || 0) };
+  }
+
   /**
    * @returns {Promise<Record<string, unknown>>}
    */

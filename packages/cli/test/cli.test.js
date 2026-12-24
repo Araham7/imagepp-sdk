@@ -32,6 +32,12 @@ test("offline: help, version, bad usage", () => {
     run(["url", "abc", "-t", "w_96"], { IMAGEPP_URL: "imagepp://root:x@img.example.com?secure=true" }).out.trim(),
     "https://img.example.com/img/w_96/abc",
   );
+  // imagepp 0.18 AI commands: usage errors before any request
+  assert.match(run(["--help"]).out, /remove-object <id>/);
+  const u = { IMAGEPP_URL: "imagepp://root:x@localhost:1" };
+  assert.equal(run(["remove-object", "abc", "--box", "0.1,0.1,0.2,0.2"], u).code, 2);
+  assert.match(run(["remove-object", "abc", "--box", "0.1,0.1,2", "--out", "x.jpg"], u).err, /four fractions/);
+  assert.match(run(["ai-edit", "abc", "--out", "x.png"], u).err, /at least one of/);
 });
 
 before(async () => {
@@ -92,6 +98,28 @@ test("upload a folder, list, tag, move, delete, restore, backup", { skip }, () =
   assert.equal(readdirSync(join(b, "originals")).length, list.total);
   assert.equal(JSON.parse(readFileSync(join(b, "metadata.json"), "utf8")).images.length, list.total);
   assert.match(run(["backup", b]).out, /0 downloaded/);
+});
+
+test("ai, remove-object, ai-edit, list --ocr (imagepp 0.18, a server without models)", { skip }, () => {
+  const info = run(["ai"]);
+  assert.equal(info.code, 0);
+  assert.match(info.out, /enhance\s+yes/);
+  assert.match(info.out, /missing: /);
+  const id = JSON.parse(run(["upload", join(FIX, "spot.jpg"), "--json"]).out)[0].id;
+  const out = join(dir, "removed.jpg");
+  const r = run(["remove-object", id, "--box", "0.4,0.37,0.2,0.27", "--out", out]);
+  assert.equal(r.code, 0, r.err);
+  assert.ok(readFileSync(out).length > 1000);
+  const saved = run(["remove-object", id, "--box", "0.4,0.37,0.2,0.27", "--save", "--image-version", "1"]);
+  assert.match(saved.out, /saved as version 2/);
+  const ed = join(dir, "edit.jpg");
+  const e = run(["ai-edit", id, "--improve", "50", "--max-side", "100", "--out", ed]);
+  assert.equal(e.code, 0, e.err);
+  assert.match(e.out, /from version 2/);
+  const tags = run(["analyze", id, "--tasks", "tags"]);
+  assert.notEqual(tags.code, 0);
+  assert.match(tags.err, /tagging needs|model/);
+  assert.match(run(["list", "--ocr", "nothing-like-this"]).out, /0 of 0/);
 });
 
 test("system, stats, usage, tags rename/delete, bulk by filters, validate, events (imagepp 0.15)", { skip }, async () => {

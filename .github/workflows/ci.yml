@@ -35,7 +35,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends build-essential cmake pkg-config \
             libdrogon-dev libtrantor-dev libjsoncpp-dev uuid-dev zlib1g-dev libbrotli-dev libc-ares-dev \
             libssl-dev libsodium-dev libcrypt-dev libhiredis-dev libsqlite3-dev libpq-dev libmariadb-dev \
-            libyaml-cpp-dev libvips-dev libheif-plugin-aomenc libcurl4-openssl-dev libqpdf-dev fonts-dejavu-core
+            libyaml-cpp-dev libvips-dev libheif-plugin-aomenc libcurl4-openssl-dev libqpdf-dev fonts-dejavu-core \
+            libopencv-dnn-dev libopencv-photo-dev libtesseract-dev tesseract-ocr-eng
 
       - name: Build Express++, vipspp, axiospp and the imagepp server
         run: |
@@ -50,17 +51,24 @@ jobs:
           cmake -S /tmp/imagepp -B /tmp/imagepp/build -DCMAKE_BUILD_TYPE=Release -DIMAGEPP_BUILD_TESTS=OFF
           cmake --build /tmp/imagepp/build -j"$(nproc)"
 
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/models
+          key: ai-models-${{ hashFiles('.github/workflows/ci.yml') }}
+      - name: AI models (imagepp 0.18)
+        run: sh /tmp/imagepp/tools/fetch-models.sh /tmp/models
+
       - name: JavaScript packages vs the server
         run: |
           npm install --no-audit --no-fund
-          IMAGEPP_BIN=/tmp/imagepp/build/imagepp IMAGEPP_FIXTURES=/tmp/imagepp/tests/fixtures npm test
+          IMAGEPP_BIN=/tmp/imagepp/build/imagepp IMAGEPP_FIXTURES=/tmp/imagepp/tests/fixtures IMAGEPP_MODELS=/tmp/models npm test
 
       - name: C++ client (build, signature vectors, then vs the server)
         run: |
           cmake -S cpp -B cpp/build
           cmake --build cpp/build -j"$(nproc)"
           D=$(mktemp -d); K=$(openssl rand -hex 32)
-          (cd $D && PORT=4777 API_KEY=$K MASTER_SECRET=$(openssl rand -hex 32) STORAGE_ROOT=$D/s DB_PATH=$D/db TMP_DIR=$D/t /tmp/imagepp/build/imagepp &)
+          (cd $D && PORT=4777 API_KEY=$K MASTER_SECRET=$(openssl rand -hex 32) STORAGE_ROOT=$D/s DB_PATH=$D/db TMP_DIR=$D/t AI_MODELS_DIR=/tmp/models /tmp/imagepp/build/imagepp &)
           for i in $(seq 1 30); do curl -fs localhost:4777/health && break; sleep 0.5; done
           IMAGEPP_TEST_URL=imagepp://root:$K@127.0.0.1:4777 IMAGEPP_FIXTURES=/tmp/imagepp/tests/fixtures ./cpp/build/imagepp_client_tests
 

@@ -58,8 +58,22 @@ co_await ip.replace(id, "/tmp/edited.jpg", 3);     // only if v3 is still curren
 auto f = ip.signReplace(id, 3);                    // a browser posts these + "file" to uploadEndpoint()
 ```
 
+AI on the server's CPU (imagepp 0.18; `ai()` says which features have their model):
+
+```cpp
+auto a = co_await ip.analyze(id, {"tags", "ocr"});           // {"image": ..., "analysis": {"tags": [...], "text": {...}}}
+auto pv = co_await ip.removeObjectPreview(id, {{0.4, 0.4, 0.2, 0.2}});   // pv.bytes, pv.contentType
+auto v = co_await ip.removeObject(id, {{0.4, 0.4, 0.2, 0.2}}, 3);        // saved as the next version (409 if v3 is old)
+imagepp::Json steps(::Json::arrayValue);
+steps.append(axios::obj("improve", 70));
+steps.append(axios::obj("backgroundRemoval", true));
+auto cut = co_await ip.aiEdit(id, steps, 1200);              // PNG with a transparent background (nothing kept)
+auto found = co_await ip.list({.ocr = "grand opening"});    // by the text in the picture
+```
+
 Calls: `upload`, `uploadUrl`, `replace`, `get`, `list`, `update`, `remove`, `restore`, `rename`,
 `setAccess`, `versions`, `bulk`, `folders`, `tags`, `purgeCache`, `me`, `health`, `system`, `stats`, `usage`,
-`validateTransform`, `renameTag`, `deleteTag`, `pollEvents`, `request(method, path, json)`; local: `url`,
+`validateTransform`, `renameTag`, `deleteTag`, `pollEvents`, `ai`, `analyze`, `removeObjectPreview`, `removeObject`,
+`aiEdit`, `request(method, path, json)`; local: `url`,
 `initialsUrl`, `signedUrl`, `signUpload`, `signReplace`.
 Errors: `imagepp::Error` (`status()`, `body()`). Signatures are tested against the server's own vectors. MIT.

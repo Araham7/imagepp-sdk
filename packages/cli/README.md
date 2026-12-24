@@ -35,6 +35,14 @@ imagepp tags rename old-name new-name · imagepp tags delete draft
 imagepp bulk --folder ugc --tag old --dry-run                    # how many match
 imagepp bulk --folder ugc --tag old --move-to archive --add archived   # or --delete, --set-access private
 imagepp validate "w_400,h_300,c_fill"                            # exit 1 if invalid
+
+# imagepp 0.18+: AI on the server's CPU
+imagepp ai                                                       # what the server can do, what is missing
+imagepp analyze <id>... [--tasks tags,ocr,moderation] [--dry-run]   # --dry-run: only report
+imagepp list --ocr "grand opening"                               # by the text in the picture
+imagepp remove-object <id> --box 0.4,0.4,0.2,0.2 --out preview.jpg   # several: "a,b,c,d;e,f,g,h"
+imagepp remove-object <id> --mask mask.png --save --image-version 3  # white = remove -> a new version
+imagepp ai-edit <id> --improve 70 --remove-background --out cutout.png   # steps in the order given
 ```
 
 `--json` prints raw JSON, `--url imagepp://…` instead of the environment variable. Exit codes: 0 ok,

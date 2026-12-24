@@ -45,6 +45,8 @@
  *   { saturation: -100..100 } { hue: 0..360 } { gamma: -50..150 } { tint: { amount: 0..100, color } }
  *   { vignette: 1..100 } { pixelate: 2..200 } { median: 3..15 odd } { trim: 0..255 }
  *   { pixelateFaces: 2..200 } { blurFaces: 1..2000 }
+ *   imagepp 0.18 (AI, the server needs its model): { improve: 1..100 } or "improve" (default 70),
+ *   "backgroundRemoval" (transparent background; use f_png / f_webp / f_auto to keep it)
  *   "blur" "sharpen" "vignette" "pixelate" "median" "trim" "pixelateFaces" "blurFaces" alone use the server default.
  * @typedef {string | Object<string, number | { amount: number, color: string }>} Effect
  */
@@ -109,6 +111,8 @@ const EFFECTS = {
   trim: [0, 255, false],
   pixelate_faces: [2, 200, false],
   blur_faces: [1, 2000, false],
+  improve: [1, 100, false],
+  background_removal: null,
 };
 
 const snake = (n) => n.replace(/[A-Z]/g, (c) => "_" + c.toLowerCase());

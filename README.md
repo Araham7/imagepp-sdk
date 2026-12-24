@@ -67,6 +67,11 @@ imagepp.url(gif.id, { transformation: { width: 240, format: "auto" } });  // ani
 imagepp.url(pdf.id, { transformation: { page: 2, density: 150, format: "jpg" } });  // a PDF page (ALLOW_PDF=true)
 await imagepp.saveWatermark("shop", { text: "© My Shop", color: "white", shadow: true, gravity: "south_east" }, { folders: ["products"] });
 const forBrowser = imagepp.signUpload({ folder: "users/42" });             // send to the browser
+// imagepp 0.18, AI on the server's CPU: tags + text + safety score, search by text, cut-outs, object removal
+const { analysis } = await imagepp.analyze(img.id);                       // analysis.tags, .text, .moderation
+await imagepp.list({ ocr: "grand opening" });
+imagepp.url(img.id, { transformation: { width: 600, effects: ["backgroundRemoval"], format: "png" } });
+await imagepp.removeObject(img.id, { boxes: [[0.4, 0.4, 0.2, 0.2]], save: true });
 ```
 
 ```jsx
@@ -98,6 +103,7 @@ from [`tools/gen-webhook-vectors.cc`](tools/gen-webhook-vectors.cc), checked by 
 npm install
 npm test                                  # all JS packages (unit tests)
 IMAGEPP_BIN=../imagepp/build/imagepp IMAGEPP_FIXTURES=../imagepp/tests/fixtures npm test   # + a real server
+IMAGEPP_MODELS=../imagepp/models ...      # + the AI tests (models: imagepp's tools/fetch-models.sh)
 cmake -S cpp -B cpp/build && cmake --build cpp/build && ./cpp/build/imagepp_client_tests
 ```
 

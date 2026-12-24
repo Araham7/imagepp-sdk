@@ -138,6 +138,31 @@ int main() {
         auto r = axios::post(a.uploadEndpoint(), std::move(mp), {.validateStatus = [](int) { return true; }}).get();
         check(r.status == 200 && r.data["version"].asInt() == 3 && r.data["id"].asString() == t.id, "signed replace -> v3");
         check(f.count("replace") && f.at("replace") == "true" && f.at("version") == "2", "signReplace fields");
+
+        // ---- imagepp 0.18: AI (the parts that need a model only when the server has it)
+        auto info = s.ai().get();
+        check(info.isMember("features") && info["features"]["enhance"]["available"].asBool(), "ai(): enhance always there");
+        auto spot = s.upload(std::string(fixtures) + "/spot.jpg", {.id = "cpp-spot"}).get();
+        auto pv = s.removeObjectPreview(spot.id, {{0.4, 0.37, 0.2, 0.27}}).get();
+        check(pv.contentType == "image/jpeg" && pv.bytes.size() > 1000, "removeObjectPreview: a JPEG");
+        check(s.removeObject(spot.id, {{0.4, 0.37, 0.2, 0.27}}, 1).get().version == 2, "removeObject saved as v2");
+        check(statusOf([&] { s.removeObject(spot.id, {{0.4, 0.37, 0.2, 0.27}}, 1).get(); }) == 409, "removeObject stale ifVersion: 409");
+        check(statusOf([&] { s.removeObjectPreview(spot.id, {{0, 0, 1, 1}}).get(); }) == 400, "removeObject over 40%: 400");
+        imagepp::Json steps(::Json::arrayValue);
+        steps.append(axios::obj("improve", 60));
+        auto ed = s.aiEdit(spot.id, steps, 100).get();
+        check(ed.contentType == "image/jpeg" && ed.version == 2, "aiEdit: improve, says the version");
+        auto ocr = s.list({.ocr = "nothing-like-this"}).get();
+        check(ocr.total == 0, "list ocr filter");
+        if (info["features"]["tagging"]["available"].asBool()) {
+            auto cat = s.upload(std::string(fixtures) + "/cat.jpg").get();
+            auto an = s.analyze(cat.id, {"tags"}).get();
+            bool isCat = false;
+            for (const auto &x : an["analysis"]["tags"]) isCat = isCat || x["tag"].asString() == "cat";
+            check(isCat && an["image"]["tags"].size() > 0, "analyze: the cat is tagged");
+        } else {
+            check(statusOf([&] { s.analyze(spot.id, {"tags"}).get(); }) == 501, "analyze without the model: 501");
+        }
     } else {
         std::printf("(server tests skipped: set IMAGEPP_TEST_URL and IMAGEPP_FIXTURES)\n");
     }

@@ -5,7 +5,28 @@ starts at 0.1.0 and works with imagepp server 0.8.0+.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-24
+
+For imagepp server 0.18 (AI on the CPU). Older servers keep working with everything that was there
+before (the new calls answer 404 there).
+
 ### Added
+- `@imagepp/node`: `ai()`, `analyze(id, { tasks, apply })`, `removeObject(id, { boxes | mask, save, ifVersion })`
+  (a preview `{ bytes, contentType }` or the new version), `aiEdit(id, steps, { maxSide })` (the editor's
+  steps in order; masks may be bytes or a file), `list({ ocr })`, `request(..., { raw: true })` for pictures.
+- `@imagepp/js`: effects `{ improve: 1..100 }` / `"improve"` and `"backgroundRemoval"`; the `Analysis` type
+  and `ImageRecord.analysis`.
+- `@imagepp/cli`: `imagepp ai`, `analyze`, `remove-object` (`--box`, `--mask`, `--out` or `--save`),
+  `ai-edit` (`--improve`, `--remove-background`, `--box`, `--mask`, in the order given), `list --ocr`,
+  `bulk --ocr`.
+- C++ client 0.4.0: `ai()`, `analyze()`, `removeObjectPreview()`, `removeObject()`, `aiEdit()`,
+  `SearchQuery::ocr`; 68 checks against a real server (with and without the models).
+- Tests: `packages/node/test/ai.test.js` (with `IMAGEPP_MODELS`), CLI AI checks; CI downloads the models.
+
+### Changed
+- Every package is 0.10.0 and depends on `^0.10.0` of the others.
+
+### Earlier (unreleased until now)
 - C++ client 0.3.0: `system()`, `stats()`, `usage(days)`, `validateTransform()`, `renameTag()`, `deleteTag()`,
   `pollEvents(after, wait)` (live events), `replace(id, file, ifVersion)`, `signReplace(id, version)`, and
   `SearchQuery::thumb` / `moderation`. Tested against a real imagepp 0.17 server (60 checks).

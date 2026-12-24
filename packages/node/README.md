@@ -142,6 +142,25 @@ await moderator.moderate([id1, id2], "approve");    // up to 100
 await imagepp.list({ moderation: "rejected" });     // img.moderation = { status, by, at, reason }
 ```
 
+AI on the server's CPU (imagepp 0.18; the server needs the models, `GET /api/v1/ai` says which):
+
+```js
+await imagepp.ai();                                         // { features: { tagging: { available, onUpload }, ... }, missing }
+const { image, analysis } = await imagepp.analyze(id);      // tags + text + safety score now, kept with the image
+// analysis.tags = [{ tag: "cat", score: 0.99 }, ...], analysis.text.text, analysis.moderation.score
+await imagepp.analyze(id, { tasks: ["moderation"], apply: false });   // only report (read permission)
+await imagepp.list({ ocr: "grand opening" });               // images by the text in them (AI_OCR=true)
+const preview = await imagepp.removeObject(id, { boxes: [[0.4, 0.4, 0.2, 0.2]] });   // { bytes, contentType }
+await imagepp.removeObject(id, { mask: "./mask.png", save: true, ifVersion: 3 });     // white = remove -> version 4
+const edited = await imagepp.aiEdit(id, [{ improve: 70 }, { backgroundRemoval: true }], { maxSide: 1200 });
+await imagepp.replace(id, edited.bytes, { filename: "edited.png", ifVersion: edited.version });  // keep it
+imagepp.url(id, { transformation: { width: 600, effects: ["backgroundRemoval"], format: "png" } });  // e_background_removal
+imagepp.url(id, { transformation: { width: 800, effects: [{ improve: 50 }] } });                     // e_improve:50
+```
+
+With `MODERATION=auto` an upload's answer already says `moderation: { status, by: "ai" }`, and
+`img.analysis` holds what was found for the current version.
+
 Also: `folders()`, `moveFolder()`, `tags()`, `duplicates()`, `trash()`, `emptyTrash()`, `purgeCache()`,
 `cacheStats()`, `presets()` / `savePreset()`, `transforms()` / `saveTransform()`, `me()`, `createApp()`,
 `apps()`, `rotateApp()`, `revokeApp()`, `audit()`, `health()`, and `request(method, path, { query, json })`

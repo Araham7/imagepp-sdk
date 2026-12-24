@@ -279,6 +279,7 @@ Pending<ImageList> Client::list(const SearchQuery &q) const {
     add("order", q.order);
     add("moderation", q.moderation);
     add("thumb", q.thumb);
+    add("ocr", q.ocr);
     if (!q.contextKey.empty()) c.params.emplace_back("context." + q.contextKey, q.contextValue);
     if (q.limit) add("limit", std::to_string(q.limit));
     if (q.offset) add("offset", std::to_string(q.offset));
@@ -358,6 +359,71 @@ Pending<EventBatch> Client::pollEvents(std::int64_t after, int waitSeconds) cons
                     b.events.push_back(Event{e["id"].asInt64(), e["at"].asInt64(), e["type"].asString(), e["data"]});
                 return b;
             }};
+}
+
+// ------------------------------------------------------------------ AI (imagepp 0.18)
+
+namespace {
+Json boxesJson(const std::vector<Box> &boxes) {
+    Json list(::Json::arrayValue);
+    for (const auto &b : boxes) {
+        Json one(::Json::arrayValue);
+        for (double v : {b.left, b.top, b.width, b.height}) one.append(v);
+        list.append(one);
+    }
+    return list;
+}
+Picture pictureOf(const axios::Response &r) {
+    Picture p;
+    p.bytes = r.text;
+    p.contentType = r.header("content-type");
+    std::string v = r.header("x-image-version");
+    p.version = v.empty() ? 0 : std::atoi(v.c_str());
+    return p;
+}
+}  // namespace
+
+Pending<Json> Client::ai() const { return {axios::get(base_ + "/api/v1/ai", cfg()), jsonOf}; }
+
+Pending<Json> Client::analyze(const std::string &id, const std::vector<std::string> &tasks, bool apply) const {
+    Json body(::Json::objectValue);
+    if (!tasks.empty()) {
+        Json t(::Json::arrayValue);
+        for (const auto &x : tasks) t.append(x);
+        body["tasks"] = t;
+    }
+    if (!apply) body["apply"] = false;
+    auto c = cfg();
+    c.timeout = std::max(timeoutMs_, 120000.0);
+    return {axios::post(base_ + "/api/v1/images/" + axios::encodeURIComponent(id) + "/analyze", body, c), jsonOf};
+}
+
+Pending<Picture> Client::removeObjectPreview(const std::string &id, const std::vector<Box> &boxes) const {
+    Json body(::Json::objectValue);
+    body["boxes"] = boxesJson(boxes);
+    auto c = cfg();
+    c.timeout = std::max(timeoutMs_, 120000.0);
+    return {axios::post(base_ + "/api/v1/images/" + axios::encodeURIComponent(id) + "/remove-object", body, c), pictureOf};
+}
+
+Pending<Image> Client::removeObject(const std::string &id, const std::vector<Box> &boxes, int ifVersion) const {
+    Json body(::Json::objectValue);
+    body["boxes"] = boxesJson(boxes);
+    body["save"] = true;
+    if (ifVersion > 0) body["ifVersion"] = ifVersion;
+    auto c = cfg();
+    c.timeout = std::max(timeoutMs_, 120000.0);
+    return {axios::post(base_ + "/api/v1/images/" + axios::encodeURIComponent(id) + "/remove-object", body, c), imageOf};
+}
+
+Pending<Picture> Client::aiEdit(const std::string &id, const Json &steps, int maxSide) const {
+    if (!steps.isArray() || steps.empty()) throw std::invalid_argument("imagepp: aiEdit needs a list of steps");
+    Json body(::Json::objectValue);
+    body["steps"] = steps;
+    if (maxSide > 0) body["maxSide"] = maxSide;
+    auto c = cfg();
+    c.timeout = std::max(timeoutMs_, 120000.0);
+    return {axios::post(base_ + "/api/v1/images/" + axios::encodeURIComponent(id) + "/ai-edit", body, c), pictureOf};
 }
 
 Pending<Json> Client::request(const std::string &method, const std::string &p, const Json &body) const {
