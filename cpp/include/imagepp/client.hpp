@@ -220,6 +220,27 @@ class Client {
     std::string posterUrl(const std::string &id, const std::string &transformation = "", int version = 0) const;
     std::string streamUrl(const std::string &id, const std::string &kind = "hls", int version = 0) const;
 
+    // ---- video jobs and the Media Library inside a page (imagepp 0.21)
+    // [{"key", "imageId", "transformation", "state" (waiting | running | done | failed | cancelled), "error",
+    //   "progress", "queuedAt", "startedAt", "finishedAt"}]
+    Pending<Json> mediaJobsList() const;
+    Pending<Json> retryMediaJob(const std::string &key) const;   // a failed one again (write; 404 if unknown)
+    Pending<Json> cancelMediaJob(const std::string &key) const;  // a waiting one out (write; 409 if not waiting)
+    // {"token", "expiresAt", "url"}: give the token to the page's <MediaLibrary getToken> / the loader's
+    // getToken. origin must be in the server's EMBED_ORIGINS; ttlSeconds 60..14400, 0 = the server's 1800
+    Pending<Json> embedToken(const std::string &origin, int ttlSeconds = 0) const;
+
+    // ---- CDN and upload mappings (imagepp 0.20)
+    Pending<Json> cdn() const;  // {"provider", "tags", "queued", "pending", "sent", "failed", "lastPurgeAt", "lastError"} (admin)
+    Pending<Json> purgeCdn(const std::vector<std::string> &ids, bool wait = false) const;  // (admin)
+    Pending<Json> purgeCdnAll(bool wait = false) const;
+    Pending<Json> mappings() const;  // [{"name", "origin", "folder", "access", "allowPrivate"}]
+    // m: {"origin": "https://shop.example/media", "folder"?, "access"?: "public" | "private", "allowPrivate"?} (admin)
+    Pending<Json> saveMapping(const std::string &name, const Json &m) const;
+    Pending<Json> deleteMapping(const std::string &name) const;
+    // local: /img/[tx/]@<mapping>/<path> (the file is fetched from the mapping's origin the first time)
+    std::string mappedUrl(const std::string &mapping, const std::string &path, const std::string &transformation = "") const;
+
     // anything else: request("GET", "/api/v1/audit")
     Pending<Json> request(const std::string &method, const std::string &path, const Json &body = Json()) const;
 

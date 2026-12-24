@@ -522,6 +522,62 @@ Pending<Json> Client::prepare(const std::string &id, const std::vector<std::stri
 
 Pending<Json> Client::mediaJobs() const { return {axios::get(base_ + "/api/v1/media/jobs", cfg()), jsonOf}; }
 
+static Json jobsOf(const axios::Response &r) {
+    Json d = jsonOf(r);
+    return d.isMember("jobs") ? d["jobs"] : Json(::Json::arrayValue);
+}
+Pending<Json> Client::mediaJobsList() const {
+    auto c = cfg();
+    c.params.emplace_back("list", "true");
+    return {axios::get(base_ + "/api/v1/media/jobs", c), jobsOf};
+}
+Pending<Json> Client::retryMediaJob(const std::string &key) const {
+    return {axios::post(base_ + "/api/v1/media/jobs/retry", axios::obj("key", key), cfg()), jsonOf};
+}
+Pending<Json> Client::cancelMediaJob(const std::string &key) const {
+    return {axios::post(base_ + "/api/v1/media/jobs/cancel", axios::obj("key", key), cfg()), jsonOf};
+}
+Pending<Json> Client::embedToken(const std::string &origin, int ttl) const {
+    if (ttl != 0 && (ttl < 60 || ttl > 14400)) throw std::invalid_argument("imagepp: embedToken ttl must be 60..14400 seconds");
+    Json body = axios::obj("origin", origin);
+    if (ttl) body["ttl"] = ttl;
+    return {axios::post(base_ + "/api/v1/embed/token", body, cfg()), jsonOf};
+}
+
+// ------------------------------------------------------------------ CDN and upload mappings
+
+Pending<Json> Client::cdn() const { return {axios::get(base_ + "/api/v1/cdn", cfg()), jsonOf}; }
+Pending<Json> Client::purgeCdn(const std::vector<std::string> &ids, bool wait) const {
+    if (ids.empty()) throw std::invalid_argument("imagepp: purgeCdn needs ids (or purgeCdnAll)");
+    Json list(::Json::arrayValue);
+    for (const auto &i : ids) list.append(i);
+    Json body(::Json::objectValue);
+    body["ids"] = list;
+    body["wait"] = wait;
+    return {axios::post(base_ + "/api/v1/cdn/purge", body, cfg()), jsonOf};
+}
+Pending<Json> Client::purgeCdnAll(bool wait) const {
+    return {axios::post(base_ + "/api/v1/cdn/purge", axios::obj("all", true, "wait", wait), cfg()), jsonOf};
+}
+static Json mappingsOf(const axios::Response &r) {
+    Json d = jsonOf(r);
+    return d.isMember("mappings") ? d["mappings"] : Json(::Json::arrayValue);
+}
+static void checkMappingName(const std::string &n) {
+    bool ok = !n.empty() && n.size() <= 24 && n[0] != '-';
+    for (char c : n) ok = ok && ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-');
+    if (!ok) throw std::invalid_argument("imagepp: mapping name: 1-24 lower-case letters, digits and -");
+}
+Pending<Json> Client::mappings() const { return {axios::get(base_ + "/api/v1/mappings", cfg()), mappingsOf}; }
+Pending<Json> Client::saveMapping(const std::string &name, const Json &m) const {
+    checkMappingName(name);
+    return {axios::put(base_ + "/api/v1/mappings/" + name, m, cfg()), jsonOf};
+}
+Pending<Json> Client::deleteMapping(const std::string &name) const {
+    checkMappingName(name);
+    return {axios::del(base_ + "/api/v1/mappings/" + name, cfg()), jsonOf};
+}
+
 std::string Client::posterUrl(const std::string &id, const std::string &transformation, int version) const {
     // f_jpg goes into the first component (layers after a '/' stay as they are)
     std::string t = transformation;
@@ -610,6 +666,25 @@ std::string encodePath(const std::string &p) {
 
 std::string Client::url(const std::string &id, const std::string &tx, int version) const {
     return base_ + "/img/" + encodePath(path(id, tx, version));
+}
+
+std::string Client::mappedUrl(const std::string &mapping, const std::string &path, const std::string &tx) const {
+    checkMappingName(mapping);
+    std::string p = path;
+    while (!p.empty() && p[0] == '/') p.erase(0, 1);
+    bool ok = !p.empty() && p.size() <= 512;
+    std::string out;
+    std::size_t start = 0;
+    while (ok) {
+        auto slash = p.find('/', start);
+        std::string part = p.substr(start, slash == std::string::npos ? std::string::npos : slash - start);
+        if (part.empty() || part == "." || part == "..") ok = false;
+        else out += (out.empty() ? "" : "/") + axios::encodeURIComponent(part);
+        if (slash == std::string::npos) break;
+        start = slash + 1;
+    }
+    if (!ok) throw std::invalid_argument("imagepp: path: a file path at the origin (no empty, . or .. parts)");
+    return base_ + "/img/" + (tx.empty() ? "" : encodePath(tx) + "/") + "@" + mapping + "/" + out;
 }
 
 std::string Client::initialsUrl(const std::string &name, const std::string &tx) const {

@@ -68,9 +68,9 @@ jobs:
           cmake -S cpp -B cpp/build
           cmake --build cpp/build -j"$(nproc)"
           D=$(mktemp -d); K=$(openssl rand -hex 32)
-          (cd $D && PORT=4777 API_KEY=$K MASTER_SECRET=$(openssl rand -hex 32) STORAGE_ROOT=$D/s DB_PATH=$D/db TMP_DIR=$D/t AI_MODELS_DIR=/tmp/models /tmp/imagepp/build/imagepp &)
+          (cd $D && PORT=4777 API_KEY=$K EMBED_ORIGINS=https://shop.example MASTER_SECRET=$(openssl rand -hex 32) STORAGE_ROOT=$D/s DB_PATH=$D/db TMP_DIR=$D/t AI_MODELS_DIR=/tmp/models /tmp/imagepp/build/imagepp &)
           for i in $(seq 1 30); do curl -fs localhost:4777/health && break; sleep 0.5; done
-          IMAGEPP_TEST_URL=imagepp://root:$K@127.0.0.1:4777 IMAGEPP_FIXTURES=/tmp/imagepp/tests/fixtures ./cpp/build/imagepp_client_tests
+          IMAGEPP_EMBED_ORIGIN=https://shop.example IMAGEPP_TEST_URL=imagepp://root:$K@127.0.0.1:4777 IMAGEPP_FIXTURES=/tmp/imagepp/tests/fixtures ./cpp/build/imagepp_client_tests
 
       - name: Upload widget in a real browser (example page + signing server + imagepp)
         run: |

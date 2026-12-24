@@ -10,6 +10,7 @@
  *     <PdfPreview id={doc.id} pages={doc.pages} width={720} />
  *     <Video id={clip.id} width={640} height={360} formats={["webm", "mp4"]} />   (imagepp 0.19)
  *     <Audio id={song.id} waveform />
+ *     <MediaLibraryButton multiple kind="video" onSelect={(assets) => ...} />   (imagepp 0.21)
  *     <AvatarUploader id={user.avatarId} name={user.name} signUrl="/api/imagepp/sign" />
  *   </ImageppProvider>
  *
@@ -19,6 +20,7 @@ export { ImageppContext, ImageppProvider, useImageppUrl, Image, Avatar } from ".
 export { ImageEditor } from "./editor.js";
 export { PdfPreview, pdfPageTransformation } from "./pdf.js";
 export { Video, Audio, videoSources } from "./video.js";
+export { MediaLibraryButton, MediaLibrary, useMediaLibrary, mediaLibraryUrl, readLibraryMessage } from "./library.js";
 export { UploadWidget, AvatarUploader, Cropper, useImageppUpload } from "./widget.js";
 export * from "./upload.js";
 export * from "./crop.js";

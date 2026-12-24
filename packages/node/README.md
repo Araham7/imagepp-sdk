@@ -34,6 +34,12 @@ await imagepp.purgeCdn([img.id], { wait: true });               // or purgeCdn("
 await imagepp.saveMapping("old", { origin: "https://old-site.example.com/media/" });
 // /img/w_400/@old/products/shoe.jpg is fetched from the old site once, then served by imagepp
 
+// imagepp 0.21: the video jobs themselves, and a token for the Media Library inside your page
+const jobs = await imagepp.mediaJobsList();                     // [{ key, imageId, transformation, state, progress, error, … }]
+await imagepp.retryMediaJob(jobs[0].key);                       // a failed one again; cancelMediaJob(key) takes a waiting one out
+app.get("/api/imagepp/embed-token", async (req, res) =>         // (your own login check first)
+  res.json(await imagepp.embedToken("https://shop.example", { ttl: 1800 })));   // origin must be in EMBED_ORIGINS
+
 await imagepp.get(img.id);
 await imagepp.list({ folder: "users", recursive: true, tags: ["avatar"], context: { userId: "42" }, sort: "bytes", order: "asc" });
 for await (const i of imagepp.all({ folder: "users" })) { /* every match, paged */ }

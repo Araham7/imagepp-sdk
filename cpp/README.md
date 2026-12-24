@@ -72,6 +72,17 @@ ip.streamUrl(clip.id);                                     // .../sp_hls/<id> (H
 auto vids = co_await ip.list({.kind = "video"});
 ```
 
+Scale out, video jobs and the Media Library (imagepp 0.20 / 0.21):
+
+```cpp
+co_await ip.purgeCdn({img.id}, true);                       // purgeCdnAll(); cdn() for the status (admin)
+co_await ip.saveMapping("old", axios::obj("origin", "https://old-site.example.com/media/"));
+ip.mappedUrl("old", "products/shoe.jpg", "w_400");          // .../img/w_400/@old/products/shoe.jpg (fetched once)
+auto jobs = co_await ip.mediaJobsList();                    // [{"key", "imageId", "transformation", "state", …}]
+co_await ip.retryMediaJob(jobs[0]["key"].asString());       // cancelMediaJob(key) for a waiting one
+auto t = co_await ip.embedToken("https://shop.example", 1800);   // t["token"] for the page's <MediaLibrary getToken>
+```
+
 AI on the server's CPU (imagepp 0.18; `ai()` says which features have their model):
 
 ```cpp

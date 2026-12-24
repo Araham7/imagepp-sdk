@@ -5,6 +5,21 @@ starts at 0.1.0 and works with imagepp server 0.8.0+.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-24
+
+For imagepp server 0.21.
+
+### Added
+- `@imagepp/react`: `<MediaLibraryButton>` (the Media Library in a popup), `<MediaLibrary>` (inside your
+  page with a token from your server), `useMediaLibrary()`, `mediaLibraryUrl()`, `readLibraryMessage()`.
+- `@imagepp/node`: `mediaJobsList()`, `retryMediaJob(key)`, `cancelMediaJob(key)`, `embedToken(origin, { ttl })`.
+- C++ client 0.6.0: `mediaJobsList()`, `retryMediaJob()`, `cancelMediaJob()`, `embedToken()`, and the
+  imagepp 0.20 calls it did not have yet: `cdn()`, `purgeCdn()`, `purgeCdnAll()`, `mappings()`,
+  `saveMapping()`, `deleteMapping()`, `mappedUrl()`.
+
+### Changed
+- Every package is 0.13.0 and depends on `^0.13.0` of the others.
+
 ## [0.12.0] - 2026-12-24
 
 For imagepp server 0.20 (scale out).

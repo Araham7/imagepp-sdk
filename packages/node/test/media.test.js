@@ -149,6 +149,18 @@ test("prepare + mediaJobs", { skip }, async () => {
   assert.equal(res.headers.get("x-cache"), "HIT");
 });
 
+test("mediaJobsList, retryMediaJob, cancelMediaJob, embedToken (imagepp 0.21)", { skip }, async () => {
+  const jobs = await root.mediaJobsList();
+  const done = jobs.find((x) => x.transformation === "h_120,f_webm");
+  assert.equal(done.state, "done");
+  assert.equal(done.imageId, "clip");
+  assert.ok(done.finishedAt >= done.startedAt && done.startedAt > 0);
+  await assert.rejects(root.retryMediaJob("nope"), (e) => e instanceof ImageppError && e.status === 404);
+  await assert.rejects(root.cancelMediaJob("nope"), (e) => e instanceof ImageppError && e.status === 409);
+  // no EMBED_ORIGINS on this server: no token for anyone
+  await assert.rejects(root.embedToken("https://shop.example"), (e) => e instanceof ImageppError && e.status === 403);
+});
+
 test("cancelUpload frees an unfinished upload", { skip }, async () => {
   let url = "";
   const ctrl = new AbortController();

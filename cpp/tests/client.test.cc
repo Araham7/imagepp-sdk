@@ -6,7 +6,10 @@
 #include <cstdlib>
 #include <fstream>
 #include <functional>
+#include <chrono>
 #include <sstream>
+#include <stdexcept>
+#include <thread>
 
 static int passed = 0, failed = 0;
 static void check(bool ok, const std::string &what) {
@@ -21,6 +24,8 @@ static int statusOf(const std::function<void()> &f) {
         f();
     } catch (const imagepp::Error &e) {
         return e.status() ? e.status() : -1;
+    } catch (const std::invalid_argument &) {
+        return -2;
     }
     return 0;
 }
@@ -87,6 +92,13 @@ int main() {
     check(ip.posterUrl("clip", "l_logo") == "https://img.example.com/img/f_jpg/l_logo/clip", "posterUrl layer only");
     check(ip.streamUrl("clip") == "https://img.example.com/img/sp_hls/clip", "streamUrl hls");
     check(ip.streamUrl("clip", "dash", 2) == "https://img.example.com/img/v2/sp_dash/clip", "streamUrl dash, version");
+    check(ip.mappedUrl("shop", "/products/red shoe.jpg", "w_400") == "https://img.example.com/img/w_400/@shop/products/red%20shoe.jpg",
+          "mappedUrl");
+    check(ip.mappedUrl("s-1", "a.mp4") == "https://img.example.com/img/@s-1/a.mp4", "mappedUrl without a transformation");
+    for (auto bad : {std::pair<std::string, std::string>{"Shop", "a.jpg"}, {"-x", "a.jpg"}, {"shop", "../a.jpg"}, {"shop", "a//b.jpg"},
+                     {"shop", ""}, {"waytoolongmappingname12345", "a.jpg"}})
+        check(statusOf([&] { ip.mappedUrl(bad.first, bad.second); }) == -2, "mappedUrl refuses " + bad.first + " " + bad.second);
+    check(statusOf([&] { ip.embedToken("https://x.example", 30); }) == -2, "embedToken ttl range");
 
     // ---- a real server
     const char *server = std::getenv("IMAGEPP_TEST_URL");
@@ -164,6 +176,15 @@ int main() {
             check(p["results"][0]["status"] == "queued" && p["results"][1]["status"] == "on request" && p["results"][2]["status"] == "failed",
                   "prepare");
             check(s.mediaJobs().get()["available"].asBool(), "mediaJobs");
+            bool listed = false;
+            for (int i = 0; i < 100 && !listed; i++) {
+                for (const auto &j : s.mediaJobsList().get())
+                    listed = listed || (j["transformation"] == "h_120,f_webm" && j["state"] == "done" && j["imageId"] == "cpp-clip");
+                if (!listed) std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            }
+            check(listed, "mediaJobsList: the prepared job ran");
+            check(statusOf([&] { s.retryMediaJob("nope").get(); }) == 404, "retryMediaJob unknown: 404");
+            check(statusOf([&] { s.cancelMediaJob("nope").get(); }) == 409, "cancelMediaJob unknown: 409");
             std::string gone;
             check(statusOf([&] {
                       s.uploadLarge(std::string(fixtures) + "/clip.mp4", {}, {.chunkSize = 64 * 1024, .onSession = [&](const std::string &u) {
@@ -175,6 +196,20 @@ int main() {
         } else {
             std::printf("(video tests skipped: the server has no ffmpeg)\n");
         }
+
+        // ---- imagepp 0.20 / 0.21: CDN status, upload mappings, the Media Library's token
+        check(s.cdn().get()["provider"] == "none", "cdn(): no provider");
+        check(s.mappings().get().size() == 0, "mappings(): none yet");
+        s.saveMapping("cpp-shop", axios::obj("origin", "https://shop.example/media", "folder", "shop")).get();
+        auto ms = s.mappings().get();
+        check(ms.size() == 1 && ms[0]["name"] == "cpp-shop" && ms[0]["folder"] == "shop", "saveMapping + mappings()");
+        s.deleteMapping("cpp-shop").get();
+        check(s.mappings().get().size() == 0, "deleteMapping");
+        if (const char *eo = std::getenv("IMAGEPP_EMBED_ORIGIN")) {
+            auto t = s.embedToken(eo, 600).get();
+            check(t["token"].asString().size() > 20 && t["url"].asString().find("/admin/embed?") != std::string::npos, "embedToken");
+        }
+        check(statusOf([&] { s.embedToken("https://not-listed.example").get(); }) == 403, "embedToken: an origin not in EMBED_ORIGINS");
 
         // ---- imagepp 0.18: AI (the parts that need a model only when the server has it)
         auto info = s.ai().get();

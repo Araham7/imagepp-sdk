@@ -200,6 +200,32 @@ up to the server's `MAX_MEDIA_SIZE`. Files over `resumableAbove` (default 8 MB) 
 the piece that failed. This needs a signed upload (`signUrl` / `getSignature`). They are uploaded as
 they are (no crop or editor); the list shows a poster or waveform when they are done.
 
+## Pick from the Media Library: `<MediaLibraryButton>`, `<MediaLibrary>` (imagepp 0.21)
+
+Files that are already on your imagepp server, picked (or uploaded) in its Media Library. Your site's
+origin must be in the server's `EMBED_ORIGINS`.
+
+```jsx
+// a popup: the user logs in to the imagepp dashboard there
+<MediaLibraryButton multiple kind="video" videoTransformation="h_720,f_mp4" onSelect={(assets) => save(assets)}>
+  Choose videos
+</MediaLibraryButton>
+
+// inside your page, no login: your server gets a token with its key (Node: imagepp.embedToken(origin))
+<MediaLibrary
+  getToken={() => fetch("/api/imagepp/embed-token").then((r) => r.json()).then((d) => d.token)}
+  height={600} folder="products" onSelect={(assets) => save(assets)} onClose={() => setOpen(false)}
+/>
+
+const library = useMediaLibrary({ kind: "image", onSelect });   // your own button: library.open()
+```
+
+Each asset: `{ id, kind, format, width, height, duration, bytes, folder, tags, context, url, versionUrl,
+secureUrl, derivedUrl?, thumbnailUrl }` (`secureUrl` is signed for private files). Options: `multiple`,
+`kind` (`image` | `video` | `audio`), `folder`, `transformation`, `videoTransformation`,
+`audioTransformation`, `maxFiles`, `server` (else the provider's `baseUrl`). Messages are only taken from
+the imagepp server's origin and from this popup / iframe.
+
 ## PDFs and animations page by page: `<PdfPreview>`
 
 ```jsx

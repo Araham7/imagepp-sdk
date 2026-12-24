@@ -1,6 +1,6 @@
 {
   "name": "@imagepp/react",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "imagepp in React: <Image> (srcset, AVIF/WebP, lazy, blurred placeholder), <Avatar>, and an upload widget with drag-drop, paste, camera, crop, progress, cancel and retry.",
   "license": "MIT",
   "type": "module",
@@ -16,7 +16,7 @@
   ],
   "sideEffects": false,
   "dependencies": {
-    "@imagepp/js": "^0.12.0"
+    "@imagepp/js": "^0.13.0"
   },
   "peerDependencies": {
     "react": ">=18"

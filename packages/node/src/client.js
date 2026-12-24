@@ -515,6 +515,36 @@ export class Imagepp {
   }
 
   /**
+   * The video jobs themselves (imagepp 0.21): waiting, running and the last finished ones on this server.
+   * @returns {Promise<{ key: string, imageId: string, transformation: string, state: "waiting" | "running" | "done" | "failed" | "cancelled", error: string, progress: number, queuedAt: number, startedAt: number, finishedAt: number }[]>}
+   */
+  async mediaJobsList() {
+    return (await this.request("GET", "/api/v1/media/jobs?list=true")).jobs || [];
+  }
+
+  /** Run a failed video job again (imagepp 0.21, write). @param {string} key from mediaJobsList() */
+  retryMediaJob(key) {
+    return this.request("POST", "/api/v1/media/jobs/retry", { json: { key } });
+  }
+
+  /** Take a waiting video job out of the queue (imagepp 0.21, write). @param {string} key */
+  cancelMediaJob(key) {
+    return this.request("POST", "/api/v1/media/jobs/cancel", { json: { key } });
+  }
+
+  /**
+   * A token for the Media Library inside your page (imagepp 0.21): your server calls this with its key and
+   * gives the token to <MediaLibrary getToken> (or the loader's getToken). The origin must be in the
+   * server's EMBED_ORIGINS; the token is a session of ttl seconds (60 to 14400, default 1800) for this key.
+   * @param {string} origin your site, e.g. "https://shop.example"
+   * @param {{ ttl?: number }} [o]
+   * @returns {Promise<{ token: string, expiresAt: number, url: string }>}
+   */
+  embedToken(origin, o = {}) {
+    return this.request("POST", "/api/v1/embed/token", { json: o.ttl ? { origin, ttl: o.ttl } : { origin } });
+  }
+
+  /**
    * New version of an image (the old one stays in its history).
    * @param {string} id
    * @param {Exclude<UploadInput, string> | string} input
