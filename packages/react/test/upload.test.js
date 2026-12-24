@@ -274,10 +274,11 @@ test("queue: signUrl asks your server; failures are reported; preset needs no si
   const big = new UploadQueue({
     preset: "avatars",
     baseUrl: "https://img.test/",
+    resumableAbove: 1024, // a real 4 KB file is "big" here (Node 18 can't send a Blob with a faked size)
     createXhr: () => new FakeXhr(),
     fetch: async (url) => (fetched.push(url), new Response("{}", { status: 500 })),
   });
-  big.add([{ file: file(PNG, "big.png", "image/png", 20 * 1024 * 1024), name: "big.png" }]);
+  big.add([blob(4096, "big.jpg")]);
   await tick();
   assert.deepEqual(fetched, []);
   assert.equal(FakeXhr.all.length, 1);
