@@ -203,6 +203,24 @@ export function streamUrl(baseUrl, id, kind = "hls", t = {}, version) {
 }
 
 /**
+ * A picture through an upload mapping (imagepp 0.20): fetched from the mapping's origin the first time.
+ *   mappedUrl(base, "shop", "products/shoe.jpg", { width: 400 })  ->  …/img/w_400/@shop/products/shoe.jpg
+ * @param {string} baseUrl
+ * @param {string} mapping the mapping's name
+ * @param {string} path the file's path at the origin
+ * @param {string | TransformOptions} [t]
+ * @returns {string}
+ */
+export function mappedUrl(baseUrl, mapping, path, t) {
+  if (!/^[a-z0-9][a-z0-9-]{0,23}$/.test(mapping)) throw new RangeError("mapping: 1-24 lower-case letters, digits and -");
+  const p = String(path).replace(/^\/+/, "");
+  if (!p || p.length > 512 || p.split("/").some((s) => s === "" || s === "." || s === ".."))
+    throw new RangeError("path: a file path at the origin (no empty, . or .. parts)");
+  const tx = txText(t);
+  return `${trimBase(baseUrl)}/img/${tx ? encodePath(tx) + "/" : ""}@${mapping}/${p.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+/**
  * @typedef {Object} ImageppUrls
  * @property {string} baseUrl
  * @property {function(id: string, o?: UrlOptions): string} url
@@ -212,6 +230,7 @@ export function streamUrl(baseUrl, id, kind = "hls", t = {}, version) {
  * @property {function(id: string, t?: string | TransformOptions, version?: number): string} poster a video's poster
  * @property {function(id: string, o?: Object, version?: number): string} waveform a sound's waveform picture
  * @property {function(id: string, kind?: "hls" | "dash", t?: TransformOptions, version?: number): string} stream
+ * @property {function(mapping: string, path: string, t?: string | TransformOptions): string} mapped an upload mapping
  */
 
 /**
@@ -230,5 +249,6 @@ export function createImagepp(config) {
     poster: (id, t, version) => posterUrl(baseUrl, id, t, version),
     waveform: (id, o, version) => waveformUrl(baseUrl, id, o, version),
     stream: (id, kind, t, version) => streamUrl(baseUrl, id, kind, t, version),
+    mapped: (mapping, path, t) => mappedUrl(baseUrl, mapping, path, t),
   };
 }

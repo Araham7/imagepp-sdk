@@ -29,6 +29,11 @@ await imagepp.prepare(clip.id, ["h_720,f_mp4", { streaming: "hls" }]);   // queu
 await imagepp.mediaJobs();                                               // { backend, waiting, active, failed }
 await imagepp.list({ kind: "video" });
 
+// imagepp 0.20: CDN purges and upload mappings
+await imagepp.purgeCdn([img.id], { wait: true });               // or purgeCdn("all"); cdn() for the status
+await imagepp.saveMapping("old", { origin: "https://old-site.example.com/media/" });
+// /img/w_400/@old/products/shoe.jpg is fetched from the old site once, then served by imagepp
+
 await imagepp.get(img.id);
 await imagepp.list({ folder: "users", recursive: true, tags: ["avatar"], context: { userId: "42" }, sort: "bytes", order: "asc" });
 for await (const i of imagepp.all({ folder: "users" })) { /* every match, paged */ }

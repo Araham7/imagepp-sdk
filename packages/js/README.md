@@ -31,6 +31,12 @@ with `crop: "pad"`), `angle` (-360..360), `color`, `effects` (see below; `effect
 and with imagepp 0.11 `page`, `density`, `animated` (see below).
 Bad values throw `RangeError`.
 
+### Upload mappings (imagepp 0.20+)
+
+```js
+img.mapped("old", "products/shoe.jpg", { width: 400, format: "auto" });  // …/img/w_400,f_auto/@old/products/shoe.jpg
+```
+
 ### Videos and sounds (imagepp 0.19+)
 
 ```js

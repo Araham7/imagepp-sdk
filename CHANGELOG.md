@@ -5,6 +5,19 @@ starts at 0.1.0 and works with imagepp server 0.8.0+.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-24
+
+For imagepp server 0.20 (scale out).
+
+### Added
+- `@imagepp/js`: `mappedUrl(base, mapping, path, transformation)` and `img.mapped(...)`: a picture through
+  an upload mapping (`/img/[tx/]@<mapping>/<path>`, fetched from the origin the first time).
+- `@imagepp/node`: `cdn()`, `purgeCdn(ids | "all", { wait })`, `mappings()`, `saveMapping(name, m)`,
+  `deleteMapping(name)`; `packages/node/test/scale.test.js` against a real server.
+
+### Changed
+- Every package is 0.12.0 and depends on `^0.12.0` of the others.
+
 ## [0.11.0] - 2026-12-24
 
 For imagepp server 0.19 (videos and sounds). Older servers keep working with everything that was there

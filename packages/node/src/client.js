@@ -467,6 +467,46 @@ export class Imagepp {
   }
 
   /**
+   * CDN mode (imagepp 0.20): provider, purges sent / failed, the last error (admin).
+   * @returns {Promise<{ provider: string, tags: boolean, url: string, queued: number, sent: number, failed: number, lastPurgeAt: number, lastError: string }>}
+   */
+  cdn() {
+    return this.request("GET", "/api/v1/cdn");
+  }
+
+  /**
+   * Purge images at the CDN (imagepp 0.20, admin): purgeCdn(["abc"]) or purgeCdn("all"); wait: send now.
+   * @param {string[] | "all"} ids
+   * @param {{ wait?: boolean }} [o]
+   */
+  purgeCdn(ids, o = {}) {
+    const body = ids === "all" ? { all: true } : { ids };
+    return this.request("POST", "/api/v1/cdn/purge", { json: { ...body, wait: o.wait ?? false } });
+  }
+
+  /**
+   * Upload mappings (imagepp 0.20): /img/[tx/]@<name>/<path> fetches <origin><path> the first time.
+   * @returns {Promise<{ name: string, origin: string, folder: string, access: string, allowPrivate: boolean }[]>}
+   */
+  async mappings() {
+    return (await this.request("GET", "/api/v1/mappings")).mappings;
+  }
+
+  /**
+   * Create or change an upload mapping (admin).
+   * @param {string} name 1-24 a-z 0-9 -
+   * @param {{ origin: string, folder?: string, access?: "public" | "private", allowPrivate?: boolean }} m
+   */
+  saveMapping(name, m) {
+    return this.request("PUT", `/api/v1/mappings/${encodeURIComponent(name)}`, { json: m });
+  }
+
+  /** Delete an upload mapping (pictures it fetched stay). @param {string} name */
+  async deleteMapping(name) {
+    await this.request("DELETE", `/api/v1/mappings/${encodeURIComponent(name)}`);
+  }
+
+  /**
    * The video job queue (imagepp 0.19): { available, backend: "memory" | "redis", waiting, active, failed }.
    * @returns {Promise<Record<string, unknown>>}
    */

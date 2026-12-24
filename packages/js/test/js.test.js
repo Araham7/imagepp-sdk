@@ -251,3 +251,11 @@ test("video and sound options (imagepp 0.19)", () => {
   assert.equal(img.stream("clip"), "https://img.example.com/img/sp_hls/clip");
   assert.equal(img.stream("clip", "dash", { duration: 30 }), "https://img.example.com/img/du_30,sp_dash/clip");
 });
+
+test("upload mapping URLs (imagepp 0.20)", () => {
+  const img = createImagepp({ baseUrl: "https://img.example.com" });
+  assert.equal(img.mapped("shop", "products/shoe 1.jpg"), "https://img.example.com/img/@shop/products/shoe%201.jpg");
+  assert.equal(img.mapped("shop", "/a/b.png", { width: 400, format: "auto" }), "https://img.example.com/img/w_400,f_auto/@shop/a/b.png");
+  for (const [m, p] of [["Shop", "a.jpg"], ["shop", ""], ["shop", "a/../b.jpg"], ["shop", "a//b.jpg"]])
+    assert.throws(() => img.mapped(m, p), RangeError, `${m} ${p}`);
+});
