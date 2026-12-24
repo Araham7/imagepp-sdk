@@ -92,6 +92,9 @@ int main() {
     check(ip.posterUrl("clip", "l_logo") == "https://img.example.com/img/f_jpg/l_logo/clip", "posterUrl layer only");
     check(ip.streamUrl("clip") == "https://img.example.com/img/sp_hls/clip", "streamUrl hls");
     check(ip.streamUrl("clip", "dash", 2) == "https://img.example.com/img/v2/sp_dash/clip", "streamUrl dash, version");
+    check(ip.spriteUrl("clip") == "https://img.example.com/img/fl_sprite/clip", "spriteUrl");
+    check(ip.spriteVttUrl("clip", 120, 3) == "https://img.example.com/img/v3/fl_sprite,w_120,f_vtt/clip", "spriteVttUrl width, version");
+    check(statusOf([&] { ip.spriteUrl("clip", 20); }) == -2, "spriteUrl refuses a tiny width");
     check(ip.mappedUrl("shop", "/products/red shoe.jpg", "w_400") == "https://img.example.com/img/w_400/@shop/products/red%20shoe.jpg",
           "mappedUrl");
     check(ip.mappedUrl("s-1", "a.mp4") == "https://img.example.com/img/@s-1/a.mp4", "mappedUrl without a transformation");

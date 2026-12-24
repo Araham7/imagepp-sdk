@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { Imagepp, ImageppError } from "../src/index.js";
+import { Imagepp, ImageppError, spriteUrl, spriteVttUrl, parseSpriteVtt, spriteCueAt } from "../src/index.js";
 
 const BIN = process.env.IMAGEPP_BIN;
 const FIX = process.env.IMAGEPP_FIXTURES;
@@ -130,6 +130,22 @@ test("URLs: transcode, poster, waveform, HLS", { skip }, async () => {
   const signer = new Imagepp({ baseUrl: base, appId: app.id, secret: app.secret });
   const signed = await get(signer.signedUrl("clip", { transformation: { width: 120, format: "webm" }, expiresIn: 600 }));
   assert.equal(signed.type, "video/webm");
+});
+
+test("timeline pictures: sprite sheet + WebVTT (imagepp 0.22)", { skip }, async () => {
+  const vttRes = await fetch(spriteVttUrl(base, "clip"));
+  assert.equal(vttRes.status, 200);
+  assert.match(vttRes.headers.get("content-type"), /text\/vtt/);
+  const s = parseSpriteVtt(await vttRes.text(), vttRes.url);
+  assert.ok(s && s.cues.length >= 3, "cues");
+  assert.equal(s.url, `${base}/img/v1/fl_sprite/clip`);
+  const sheet = await get(s.url);
+  assert.equal(sheet.status, 200);
+  assert.equal(sheet.type, "image/jpeg");
+  assert.equal(spriteCueAt(s, 1.5).x, 160);
+  const small = await fetch(spriteUrl(base, "clip", { width: 80, format: "webp" }));
+  assert.equal(small.status, 200);
+  assert.match(small.headers.get("x-sprite"), /width=80;height=60/);
 });
 
 test("prepare + mediaJobs", { skip }, async () => {

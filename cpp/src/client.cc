@@ -597,6 +597,16 @@ std::string Client::streamUrl(const std::string &id, const std::string &kind, in
     return url(id, "sp_" + kind, version);
 }
 
+namespace {
+std::string spriteText(int width, bool vtt) {
+    if (width && (width < 40 || width > 480)) throw std::invalid_argument("spriteUrl: width 40..480 (one picture), 0 = default");
+    return std::string("fl_sprite") + (width ? ",w_" + std::to_string(width) : "") + (vtt ? ",f_vtt" : "");
+}
+}  // namespace
+
+std::string Client::spriteUrl(const std::string &id, int width, int version) const { return url(id, spriteText(width, false), version); }
+std::string Client::spriteVttUrl(const std::string &id, int width, int version) const { return url(id, spriteText(width, true), version); }
+
 Pending<Json> Client::ai() const { return {axios::get(base_ + "/api/v1/ai", cfg()), jsonOf}; }
 
 Pending<Json> Client::analyze(const std::string &id, const std::vector<std::string> &tasks, bool apply) const {

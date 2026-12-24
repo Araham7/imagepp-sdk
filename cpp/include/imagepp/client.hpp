@@ -219,6 +219,10 @@ class Client {
     // URLs (local): a video's poster, a sound's waveform, an HLS / DASH stream
     std::string posterUrl(const std::string &id, const std::string &transformation = "", int version = 0) const;
     std::string streamUrl(const std::string &id, const std::string &kind = "hls", int version = 0) const;
+    // imagepp 0.22: a video's timeline pictures in one sheet (fl_sprite; width of one picture 40..480,
+    // 0 = the server's 160) and its WebVTT (which part of the sheet shows which time, #xywh=)
+    std::string spriteUrl(const std::string &id, int width = 0, int version = 0) const;
+    std::string spriteVttUrl(const std::string &id, int width = 0, int version = 0) const;
 
     // ---- video jobs and the Media Library inside a page (imagepp 0.21)
     // [{"key", "imageId", "transformation", "state" (waiting | active | done | failed; active = running now), "error",

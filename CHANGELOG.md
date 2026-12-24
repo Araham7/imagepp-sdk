@@ -5,6 +5,22 @@ starts at 0.1.0 and works with imagepp server 0.8.0+.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-24
+
+For imagepp server 0.22.0. Timeline pictures (one sprite sheet + its WebVTT).
+
+### Added
+- `@imagepp/js`: `spriteUrl(base, id, { width, quality, format }, version)` (`fl_sprite`: a video's timeline
+  pictures in one sheet) and `spriteVttUrl(base, id, { width, quality }, version)` (its WebVTT, one cue per
+  picture with `#xywh=`); `createImagepp()` gets `sprite()` / `spriteVtt()`. `parseSpriteVtt(text, base)`,
+  `spriteCueAt(sprite, seconds)` and `spriteCueStyle(sprite, cue, boxWidth)` turn the VTT into the picture
+  for a time and the CSS that shows it (a hover preview over a player's timeline).
+- `@imagepp/node`: the same through `@imagepp/js`; a test against a real server.
+- C++ client 0.7.0: `spriteUrl(id, width, version)` and `spriteVttUrl(id, width, version)`.
+
+### Changed
+- Every package is 0.14.0 and depends on `^0.14.0` of the others.
+
 ## [0.13.1] - 2026-12-24
 
 For imagepp server 0.21.1. Bug fixes.

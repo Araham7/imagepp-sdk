@@ -203,6 +203,52 @@ export function streamUrl(baseUrl, id, kind = "hls", t = {}, version) {
   return imageUrl(baseUrl, id, { transformation: transformation({ ...t, streaming: kind }), version });
 }
 
+function spriteText(o = {}, vtt = false) {
+  const parts = ["fl_sprite"];
+  if (o.width !== undefined) {
+    if (!Number.isInteger(o.width) || o.width < 40 || o.width > 480) throw new RangeError("sprite width: 40..480 (one picture)");
+    parts.push(`w_${o.width}`);
+  }
+  if (o.quality !== undefined) {
+    if (!Number.isInteger(o.quality) || o.quality < 1 || o.quality > 100) throw new RangeError("sprite quality: 1..100");
+    parts.push(`q_${o.quality}`);
+  }
+  if (vtt) parts.push("f_vtt");
+  else if (o.format && o.format !== "jpg") {
+    if (!["webp", "png"].includes(o.format)) throw new RangeError('sprite format: "jpg", "webp" or "png"');
+    parts.push(`f_${o.format}`);
+  }
+  return parts.join(",");
+}
+
+/**
+ * The timeline pictures of a video in one sheet (imagepp 0.22): a picture every second (longer steps for
+ * long videos, at most 100), 10 per row. The answer's X-Sprite header gives the layout; spriteVttUrl()
+ * gives a WebVTT that names each picture's place (#xywh=) for players.
+ *   spriteUrl(base, "clip", { width: 120 })  ->  …/img/fl_sprite,w_120/clip
+ * @param {string} baseUrl
+ * @param {string} id
+ * @param {{ width?: number, quality?: number, format?: "jpg" | "webp" | "png" }} [o] width of one picture (40..480, default 160)
+ * @param {number} [version]
+ * @returns {string}
+ */
+export function spriteUrl(baseUrl, id, o = {}, version) {
+  return imageUrl(baseUrl, id, { transformation: spriteText(o), version });
+}
+
+/**
+ * The WebVTT of spriteUrl(): one cue per picture, "…/img/v3/fl_sprite/<id>#xywh=x,y,w,h" (imagepp 0.22).
+ * For a private video sign this URL on your server: the server then signs the sheet's URL inside it.
+ * @param {string} baseUrl
+ * @param {string} id
+ * @param {{ width?: number, quality?: number }} [o]
+ * @param {number} [version]
+ * @returns {string}
+ */
+export function spriteVttUrl(baseUrl, id, o = {}, version) {
+  return imageUrl(baseUrl, id, { transformation: spriteText(o, true), version });
+}
+
 /**
  * A picture through an upload mapping (imagepp 0.20): fetched from the mapping's origin the first time.
  *   mappedUrl(base, "shop", "products/shoe.jpg", { width: 400 })  ->  …/img/w_400/@shop/products/shoe.jpg
@@ -231,6 +277,8 @@ export function mappedUrl(baseUrl, mapping, path, t) {
  * @property {function(id: string, t?: string | TransformOptions, version?: number): string} poster a video's poster
  * @property {function(id: string, o?: Object, version?: number): string} waveform a sound's waveform picture
  * @property {function(id: string, kind?: "hls" | "dash", t?: TransformOptions, version?: number): string} stream
+ * @property {function(id: string, o?: Object, version?: number): string} sprite a video's timeline pictures (one sheet)
+ * @property {function(id: string, o?: Object, version?: number): string} spriteVtt their WebVTT
  * @property {function(mapping: string, path: string, t?: string | TransformOptions): string} mapped an upload mapping
  */
 
@@ -250,6 +298,8 @@ export function createImagepp(config) {
     poster: (id, t, version) => posterUrl(baseUrl, id, t, version),
     waveform: (id, o, version) => waveformUrl(baseUrl, id, o, version),
     stream: (id, kind, t, version) => streamUrl(baseUrl, id, kind, t, version),
+    sprite: (id, o, version) => spriteUrl(baseUrl, id, o, version),
+    spriteVtt: (id, o, version) => spriteVttUrl(baseUrl, id, o, version),
     mapped: (mapping, path, t) => mappedUrl(baseUrl, mapping, path, t),
   };
 }

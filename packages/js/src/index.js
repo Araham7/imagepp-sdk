@@ -8,6 +8,7 @@
  */
 export * from "./transform.js";
 export * from "./url.js";
+export * from "./sprite.js";
 
 /** @typedef {import("./types.js").ImageRecord} ImageRecord */
 /** @typedef {import("./types.js").ImageList} ImageList */
