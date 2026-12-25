@@ -122,6 +122,13 @@ function boxesOf(v) {
   });
 }
 
+// "same as a, b" or, past the 10 ids imagepp 0.27+ lists, "same as a, b, … and 5 more (15 copies)"
+function sameAs(img) {
+  const ids = img.duplicateOf ?? [];
+  const all = Math.max(img.duplicateCount ?? 0, ids.length);
+  return all > ids.length ? `same as ${ids.join(", ")} and ${all - ids.length} more (${all} copies)` : `same as ${ids.join(", ")}`;
+}
+
 function kb(n) {
   return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1024).toFixed(1)} KB`;
 }
@@ -322,7 +329,7 @@ async function main(argv) {
           results.push(img);
           if (!o.json)
             console.log(
-              `✓ ${f} → ${img.id}  ${img.url}${img.reused ? "  (already there: reused)" : img.duplicateOf ? `  (same as ${img.duplicateOf.join(", ")})` : ""}`,
+              `✓ ${f} → ${img.id}  ${img.url}${img.reused ? "  (already there: reused)" : img.duplicateOf ? `  (${sameAs(img)})` : ""}`,
             );
         } catch (e) {
           failed++;

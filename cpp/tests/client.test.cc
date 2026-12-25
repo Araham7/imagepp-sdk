@@ -134,6 +134,8 @@ int main() {
         check(a.rename(img.id, "cpp-renamed").get().id == "cpp-renamed", "rename");
         auto again = a.upload(std::string(fixtures) + "/photo.jpg", {.onDuplicate = "reuse"}).get();
         check(again.reused, "duplicate reused");
+        auto copy = a.upload(std::string(fixtures) + "/photo.jpg", {.onDuplicate = "allow"}).get();
+        check(!copy.duplicateOf.empty() && copy.duplicateCount >= std::ssize(copy.duplicateOf), "duplicateCount");
         check(statusOf([&] { a.request("DELETE", "/api/v1/trash").get(); }) == 403, "no admin -> 403");
         check(a.me().get()["name"].asString() == "cpp-test", "me");
 

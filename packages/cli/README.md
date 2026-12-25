@@ -8,6 +8,7 @@ export IMAGEPP_URL="imagepp://ak_x7Hq2…:<secret>@img.example.com?secure=true"
 
 imagepp upload ./photos --folder avatars --tags user        # a folder: every .jpg .jpeg .png .webp, 4 at a time
 imagepp upload https://example.com/pic.jpg --on-duplicate reuse
+#   bytes already stored: "(same as a, b and 13 more (15 copies))" (imagepp 0.27.0+, CLI 0.15.1)
 imagepp list --folder avatars --recursive --tag user --sort bytes --order asc
 imagepp info <id>
 imagepp tag <id> <id> --add featured --remove draft

@@ -175,6 +175,7 @@ Image Image::fromJson(const Json &j) {
     i.durationMs = j["duration"].isNumeric() ? j["duration"].asInt64() : 0;
     for (const auto &t : j["tags"]) i.tags.push_back(t.asString());
     for (const auto &d : j["duplicateOf"]) i.duplicateOf.push_back(d.asString());
+    i.duplicateCount = j["duplicateCount"].isNumeric() ? j["duplicateCount"].asInt64() : static_cast<std::int64_t>(i.duplicateOf.size());
     if (j["context"].isObject())
         for (const auto &k : j["context"].getMemberNames()) i.context[k] = j["context"][k].asString();
     return i;

@@ -27,6 +27,9 @@ app.post("/me/avatar", upload.single("avatar"), [ip](express::Req req, express::
                           "placeholder", img.placeholder));
 });
 
+// bytes already stored (imagepp 0.27.0+): img.duplicateOf = the oldest 10 copies,
+// img.duplicateCount = all of them (client 0.8.1)
+
 // a script: .get() waits (never on a Drogon IO thread)
 auto list = ip.list({.folder = std::string("avatars"), .tags = {"user"}, .limit = 20}).get();
 

@@ -5,6 +5,21 @@ starts at 0.1.0 and works with imagepp server 0.8.0+.
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-26
+
+For imagepp server 0.27.0+. Uploads of bytes that are already stored now say how many copies there are.
+
+### Added
+- `@imagepp/js` types: `duplicateCount` on upload answers. Since imagepp 0.27.0, `duplicateOf` lists the
+  oldest 10 copies and `duplicateCount` counts all of them (older servers send no `duplicateCount`).
+- `@imagepp/node`: `duplicates(id, { limit, offset })` pages the copies (imagepp: 100 by default, 500 at most).
+- `@imagepp/cli`: `imagepp upload` prints `(same as a, b and 13 more (15 copies))` when there are more
+  copies than the 10 listed.
+- C++ client 0.8.1: `Image::duplicateCount` (falls back to `duplicateOf.size()` on servers before 0.27.0).
+
+### Changed
+- Every package is 0.15.1 and depends on `^0.15.1` of the others.
+
 ## [0.15.0] - 2026-12-25
 
 For imagepp server 0.24.0. The waveform as data, subtitles and chapters.

@@ -31,7 +31,9 @@
  * @property {Analysis} [analysis] imagepp 0.18: what the AI found for this version
  *   imagepp 0.13+: pending / rejected images are not delivered (unless signed by a moderate / admin app)
  * @property {number} [purgeAt] trash listing only
- * @property {string[]} [duplicateOf] upload responses
+ * @property {string[]} [duplicateOf] upload responses: ids that already hold the same bytes (imagepp 0.27+: the oldest 10)
+ * @property {number} [duplicateCount] upload responses, imagepp 0.27+: how many copies there are in all
+ *   (more than duplicateOf.length when there are over 10; page them with duplicates(id, { limit, offset }))
  * @property {boolean} [reused]
  * @property {{ transformation: string, url: string, status: string }[]} [eager]
  */

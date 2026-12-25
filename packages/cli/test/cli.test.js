@@ -40,6 +40,47 @@ test("offline: help, version, bad usage", () => {
   assert.match(run(["ai-edit", "abc", "--out", "x.png"], u).err, /at least one of/);
 });
 
+test("offline: upload names the extra copies past duplicateOf (imagepp 0.27+ duplicateCount)", async () => {
+  const { createServer } = await import("node:http");
+  const { writeFileSync } = await import("node:fs");
+  const answers = [
+    { duplicateOf: ["a", "b"], duplicateCount: 15 },
+    { duplicateOf: ["a", "b"], duplicateCount: 2 },
+    { duplicateOf: ["a"] }, // a server before 0.27.0: no duplicateCount
+  ];
+  let n = 0;
+  const server = createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ id: `up${n}`, url: `http://x/img/up${n}`, ...answers[n++] }));
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const tmp = mkdtempSync(join(tmpdir(), "imagepp-cli-dup-"));
+  const file = join(tmp, "a.jpg");
+  writeFileSync(file, "x");
+  const cli = (args) =>
+    new Promise((resolve) => {
+      const p = spawn(process.execPath, [CLI, ...args], {
+        env: { ...process.env, IMAGEPP_URL: `imagepp://root:x@127.0.0.1:${server.address().port}` },
+      });
+      let out = "";
+      p.stdout.on("data", (d) => (out += d));
+      p.on("close", () => resolve(out));
+    });
+  try {
+    assert.match(await cli(["upload", file]), /same as a, b and 13 more \(15 copies\)/);
+    const exact = await cli(["upload", file]);
+    assert.match(exact, /\(same as a, b\)/);
+    assert.doesNotMatch(exact, /more/);
+    assert.match(await cli(["upload", file]), /\(same as a\)/);
+  } finally {
+    server.close();
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 before(async () => {
   if (skip) return;
   dir = mkdtempSync(join(tmpdir(), "imagepp-cli-"));

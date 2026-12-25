@@ -785,11 +785,16 @@ export class Imagepp {
   }
 
   /**
+   * Other images with the same bytes. imagepp pages them (limit 100 by default, 500 at most); an upload's
+   * duplicateCount says how many there are in all.
    * @param {string} id
+   * @param {{ limit?: number, offset?: number }} [o]
    * @returns {Promise<ImageRecord[]>}
    */
-  async duplicates(id) {
-    const r = await this.request("GET", `/api/v1/images/${encodeURIComponent(id)}/duplicates`);
+  async duplicates(id, o = {}) {
+    const r = await this.request("GET", `/api/v1/images/${encodeURIComponent(id)}/duplicates`, {
+      query: { limit: o.limit, offset: o.offset },
+    });
     return r.duplicates;
   }
 

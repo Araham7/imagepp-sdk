@@ -56,7 +56,8 @@ struct Image {
     std::int64_t bytes = 0, createdAt = 0, updatedAt = 0, deletedAt = 0;
     std::vector<std::string> tags;
     std::map<std::string, std::string> context;
-    std::vector<std::string> duplicateOf;
+    std::vector<std::string> duplicateOf;  // upload answers: the oldest 10 copies (imagepp 0.27+)
+    std::int64_t duplicateCount = 0;       // upload answers: all copies (client 0.8.1; older servers: duplicateOf.size())
     bool reused = false;
     Json raw;
     static Image fromJson(const Json &j);

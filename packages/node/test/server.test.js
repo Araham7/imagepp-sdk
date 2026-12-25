@@ -128,6 +128,10 @@ test("trash, versions, rename, duplicates, folders, tags", { skip }, async () =>
   assert.equal(renamed.id, "sdk-life-2");
   const dup = await app.upload(join(FIX, "photo.jpg"), { onDuplicate: "reuse" });
   assert.ok(dup.reused);
+  const copy = await app.upload(join(FIX, "photo.jpg"), { onDuplicate: "allow" }); // imagepp 0.27+: duplicateCount
+  assert.ok(copy.duplicateOf.length >= 1 && copy.duplicateCount >= copy.duplicateOf.length);
+  assert.equal((await app.duplicates(copy.id, { limit: 1 })).length, 1);
+  await app.delete(copy.id, { permanent: true });
   assert.ok((await app.folders()).folders.length >= 1);
   assert.ok((await app.tags()).length >= 1);
   await app.delete("sdk-life-2", { permanent: true });

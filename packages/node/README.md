@@ -189,6 +189,10 @@ imagepp.url(id, { transformation: { width: 800, effects: [{ improve: 50 }] } });
 With `MODERATION=auto` an upload's answer already says `moderation: { status, by: "ai" }`, and
 `img.analysis` holds what was found for the current version.
 
+When the bytes are already stored (and `onDuplicate` is `allow`, the default), the answer lists the oldest
+10 copies in `img.duplicateOf` and counts all of them in `img.duplicateCount` (imagepp 0.27.0+, SDK 0.15.1).
+Page through the rest with `await imagepp.duplicates(img.id, { limit: 100, offset: 0 })`.
+
 Also: `folders()`, `moveFolder()`, `tags()`, `duplicates()`, `trash()`, `emptyTrash()`, `purgeCache()`,
 `cacheStats()`, `presets()` / `savePreset()`, `transforms()` / `saveTransform()`, `me()`, `createApp()`,
 `apps()`, `rotateApp()`, `revokeApp()`, `audit()`, `health()`, and `request(method, path, { query, json })`

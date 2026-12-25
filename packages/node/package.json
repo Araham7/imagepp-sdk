@@ -1,6 +1,6 @@
 {
   "name": "@imagepp/node",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "description": "imagepp for Node.js: upload, search, organize, sign URLs and browser uploads. Typed, no dependencies besides @imagepp/js.",
   "license": "MIT",
   "type": "module",
@@ -14,7 +14,7 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@imagepp/js": "^0.15.0"
+    "@imagepp/js": "^0.15.1"
   },
   "keywords": [
     "imagepp",
