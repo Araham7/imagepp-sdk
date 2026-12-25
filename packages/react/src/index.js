@@ -19,7 +19,7 @@
 export { ImageppContext, ImageppProvider, useImageppUrl, Image, Avatar } from "./image.js";
 export { ImageEditor } from "./editor.js";
 export { PdfPreview, pdfPageTransformation } from "./pdf.js";
-export { Video, Audio, videoSources } from "./video.js";
+export { Video, Audio, videoSources, trackElements, WaveScrubber } from "./video.js";
 export { MediaLibraryButton, MediaLibrary, useMediaLibrary, mediaLibraryUrl, readLibraryMessage } from "./library.js";
 export { UploadWidget, AvatarUploader, Cropper, useImageppUpload } from "./widget.js";
 export * from "./upload.js";

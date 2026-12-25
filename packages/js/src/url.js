@@ -250,6 +250,53 @@ export function spriteVttUrl(baseUrl, id, o = {}, version) {
 }
 
 /**
+ * The waveform of a sound (or a video's sound) as data, for a player's scrub bar (imagepp 0.24): BBC
+ * audiowaveform JSON (version 2, 8 bits, min / max per point). Read it with readWaveform().
+ *   waveformDataUrl(base, "song", { points: 1200 })  ->  …/img/fl_waveform,f_json,w_1200/song
+ * @param {string} baseUrl
+ * @param {string} id
+ * @param {{ points?: number }} [o] 16..4000 (default 800 on the server)
+ * @param {number} [version]
+ * @returns {string}
+ */
+export function waveformDataUrl(baseUrl, id, o = {}, version) {
+  let t = "fl_waveform,f_json";
+  if (o.points !== undefined) {
+    if (!Number.isInteger(o.points) || o.points < 16 || o.points > 4000) throw new RangeError("points: 16..4000");
+    t += `,w_${o.points}`;
+  }
+  return imageUrl(baseUrl, id, { transformation: t, version });
+}
+
+/**
+ * A subtitle track of a video / sound as WebVTT (imagepp 0.24): the named one, or the file's default
+ * track without a name. Use it as <track kind="subtitles" src=...> (with crossorigin when the server is
+ * another origin: it answers CORS *) or read it with parseVtt().
+ *   subtitlesUrl(base, "clip", "hi")  ->  …/img/fl_subtitles:hi/clip
+ * @param {string} baseUrl
+ * @param {string} id
+ * @param {string} [track] a-z 0-9 _ - (1-32)
+ * @returns {string}
+ */
+export function subtitlesUrl(baseUrl, id, track) {
+  if (track !== undefined && track !== "" && !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(track)) throw new RangeError("track: a-z, 0-9, _ and - (1-32)");
+  return imageUrl(baseUrl, id, { transformation: track ? `fl_subtitles:${track}` : "fl_subtitles" });
+}
+
+/**
+ * The chapters of a video / sound (imagepp 0.24): WebVTT (for <track kind="chapters">) or JSON
+ * ({"chapters": [{start, end, title}]}, read it with readChapters()).
+ * @param {string} baseUrl
+ * @param {string} id
+ * @param {{ format?: "vtt" | "json" }} [o]
+ * @returns {string}
+ */
+export function chaptersUrl(baseUrl, id, o = {}) {
+  if (o.format && o.format !== "vtt" && o.format !== "json") throw new RangeError('chapters format: "vtt" or "json"');
+  return imageUrl(baseUrl, id, { transformation: o.format === "json" ? "fl_chapters,f_json" : "fl_chapters" });
+}
+
+/**
  * A picture through an upload mapping (imagepp 0.20): fetched from the mapping's origin the first time.
  *   mappedUrl(base, "shop", "products/shoe.jpg", { width: 400 })  ->  …/img/w_400/@shop/products/shoe.jpg
  * @param {string} baseUrl
@@ -280,6 +327,9 @@ export function mappedUrl(baseUrl, mapping, path, t) {
  * @property {function(id: string, o?: Object, version?: number): string} sprite a video's timeline pictures (one sheet)
  * @property {function(id: string, o?: Object, version?: number): string} spriteVtt their WebVTT
  * @property {function(mapping: string, path: string, t?: string | TransformOptions): string} mapped an upload mapping
+ * @property {function(id: string, o?: { points?: number }, version?: number): string} waveformData the waveform as data (0.24)
+ * @property {function(id: string, track?: string): string} subtitles a subtitle track as WebVTT (0.24)
+ * @property {function(id: string, o?: { format?: "vtt" | "json" }): string} chapters the chapters (0.24)
  */
 
 /**
@@ -301,5 +351,8 @@ export function createImagepp(config) {
     sprite: (id, o, version) => spriteUrl(baseUrl, id, o, version),
     spriteVtt: (id, o, version) => spriteVttUrl(baseUrl, id, o, version),
     mapped: (mapping, path, t) => mappedUrl(baseUrl, mapping, path, t),
+    waveformData: (id, o, version) => waveformDataUrl(baseUrl, id, o, version),
+    subtitles: (id, track) => subtitlesUrl(baseUrl, id, track),
+    chapters: (id, o) => chaptersUrl(baseUrl, id, o),
   };
 }

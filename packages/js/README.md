@@ -65,6 +65,27 @@ const sprite = parseSpriteVtt(await res.text(), res.url);   // { url, width, hei
 Object.assign(previewBox.style, spriteCueStyle(sprite, spriteCueAt(sprite, 42.5), 120)); // 120 px wide
 ```
 
+Waveform data, subtitles and chapters (imagepp 0.24+):
+
+```js
+import { readWaveform, waveformBars, parseVtt, activeCues, readChapters, chapterAt } from "@imagepp/js";
+img.waveformData("song", { points: 1200 });     // fl_waveform,f_json,w_1200 (audiowaveform JSON, for a scrub bar)
+img.subtitles("clip", "hi");                    // fl_subtitles:hi (WebVTT; no name: the default track)
+img.chapters("clip", { format: "json" });       // fl_chapters,f_json ({"chapters": [{start, end, title}]})
+const peaks = readWaveform(await (await fetch(img.waveformData("song"))).json());  // Float32Array, 0..1 per point
+const bars = waveformBars(peaks, 200);          // 200 bars to draw
+const cues = parseVtt(await (await fetch(img.subtitles("clip"))).text());          // [{ start, end, id, text }]
+activeCues(cues, 12.3);                         // the lines showing at 12.3 s
+chapterAt(readChapters(await (await fetch(img.chapters("clip", { format: "json" }))).json()), 95);  // { start, end, title }
+```
+
+The same as plain functions (0.15.0): `waveformDataUrl(base, id, { points }, version)`,
+`subtitlesUrl(base, id, track?)`, `chaptersUrl(base, id, { format })`; `plainCueText(text)` strips a cue's
+`<b>` / `<v Name>` tags for a plain caption.
+
+In a page, `<video crossorigin="anonymous">` with `<track kind="subtitles" src="…fl_subtitles:en/clip">` and
+`<track kind="chapters" src="…fl_chapters/clip">` works too (the server answers CORS `*`).
+
 Image records of videos / sounds have `kind: "video" | "audio"`, `duration` (ms) and `media` (codecs,
 fps, rotation ...). A first request for a long transcode may answer `202` with `Retry-After` while the
 server works; ask again (or make it ahead with `prepare()` of `@imagepp/node`).

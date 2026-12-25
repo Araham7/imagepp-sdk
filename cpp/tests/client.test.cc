@@ -95,6 +95,13 @@ int main() {
     check(ip.spriteUrl("clip") == "https://img.example.com/img/fl_sprite/clip", "spriteUrl");
     check(ip.spriteVttUrl("clip", 120, 3) == "https://img.example.com/img/v3/fl_sprite,w_120,f_vtt/clip", "spriteVttUrl width, version");
     check(statusOf([&] { ip.spriteUrl("clip", 20); }) == -2, "spriteUrl refuses a tiny width");
+    check(ip.waveformDataUrl("song", 1200, 2) == "https://img.example.com/img/v2/fl_waveform,f_json,w_1200/song", "waveformDataUrl");
+    check(ip.subtitlesUrl("clip") == "https://img.example.com/img/fl_subtitles/clip" &&
+              ip.subtitlesUrl("clip", "hi-sdh") == "https://img.example.com/img/fl_subtitles:hi-sdh/clip",
+          "subtitlesUrl: default and named track");
+    check(ip.chaptersUrl("clip", true) == "https://img.example.com/img/fl_chapters,f_json/clip", "chaptersUrl json");
+    check(statusOf([&] { ip.subtitlesUrl("clip", "Bad!"); }) == -2 && statusOf([&] { ip.waveformDataUrl("song", 5000); }) == -2,
+          "subtitlesUrl / waveformDataUrl refuse a bad name / too many points");
     check(ip.mappedUrl("shop", "/products/red shoe.jpg", "w_400") == "https://img.example.com/img/w_400/@shop/products/red%20shoe.jpg",
           "mappedUrl");
     check(ip.mappedUrl("s-1", "a.mp4") == "https://img.example.com/img/@s-1/a.mp4", "mappedUrl without a transformation");
@@ -186,6 +193,17 @@ int main() {
                 if (!listed) std::this_thread::sleep_for(std::chrono::milliseconds(200));
             }
             check(listed, "mediaJobsList: the prepared job ran");
+            // imagepp 0.24: subtitles + chapters through the client
+            auto en = s.saveSubtitles("cpp-clip", "en", "WEBVTT\n\n00:00.000 --> 00:01.000\nHello C++\n", "en", "English").get();
+            check(en["default"].asBool() && en["cues"].asInt() == 1, "saveSubtitles: the first track is the default one");
+            auto chap = s.saveChapters("cpp-clip", axios::arr(axios::obj("start", 0, "title", "One"), axios::obj("start", "0:01.5", "title", "Two"))).get();
+            check(chap["cues"].asInt() == 2, "saveChapters");
+            auto tl = s.tracks("cpp-clip").get();
+            check(tl.size() == 2 && tl[0]["id"] == "en" && tl[1]["kind"] == "chapters", "tracks");
+            auto tr = s.getTrack("cpp-clip", "chapters").get();
+            check(tr["chapters"][1]["title"] == "Two" && tr["chapters"][1]["start"].asDouble() == 1.5, "getTrack: the chapters");
+            check(statusOf([&] { s.saveSubtitles("cpp-clip", "x", "not subtitles").get(); }) == 400, "saveSubtitles: bad text 400");
+            check(s.deleteTrack("cpp-clip", "en").get() && s.tracks("cpp-clip").get().size() == 1, "deleteTrack");
             check(statusOf([&] { s.retryMediaJob("nope").get(); }) == 404, "retryMediaJob unknown: 404");
             check(statusOf([&] { s.cancelMediaJob("nope").get(); }) == 409, "cancelMediaJob unknown: 409");
             std::string gone;

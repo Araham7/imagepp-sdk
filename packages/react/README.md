@@ -185,7 +185,14 @@ version**: same id, same URLs, folder, tags and access; the old version stays in
 <Video id={clip.id} width={640} startOffset={10} duration={15} poster={12} />    {/* a 15 s part, poster at 12 s */}
 <Video id={clip.id} streaming="hls" hls={Hls} />                                 {/* import Hls from "hls.js" */}
 <Audio id={song.id} formats={["opus", "mp3"]} waveform={{ width: 600, height: 80, color: "4f46e5" }} />
+{/* imagepp 0.24: subtitles + chapters as <track> elements (crossOrigin="anonymous" is set for you) */}
+<Video id={clip.id} subtitles={[{ track: "en", lang: "en", label: "English", default: true }, { track: "hi", lang: "hi", label: "हिन्दी" }]} chapters />
+{/* imagepp 0.24: the waveform data drawn as a scrub bar above the player: click / drag / arrow keys jump */}
+<Audio id={song.id} scrubber={{ points: 1200, height: 72, played: "#4f46e5" }} />
 ```
+
+For your own player (0.15.0): `trackElements(baseUrl, id, subtitles, chapters)` returns the `<track>`
+elements, and `<WaveScrubber>` is the scrub bar on its own (the one `<Audio scrubber>` uses).
 
 `<Video>` builds the transcode URLs (`/img/w_640,h_360,c_fill,f_webm/<id>`) and a poster at the same size;
 `transformation` adds anything else (an `overlay` goes on the video and the poster). With `streaming="hls"`

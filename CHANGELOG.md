@@ -5,6 +5,27 @@ starts at 0.1.0 and works with imagepp server 0.8.0+.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-25
+
+For imagepp server 0.24.0. The waveform as data, subtitles and chapters.
+
+### Added
+- `@imagepp/js`: `waveformDataUrl(base, id, { points }, version)` (`fl_waveform,f_json`, 16..4000 points),
+  `subtitlesUrl(base, id, track?)` (`fl_subtitles[:<track>]`), `chaptersUrl(base, id, { format })`
+  (`fl_chapters`, `f_json`); `createImagepp()` gets `waveformData()`, `subtitles()`, `chapters()`. Readers
+  for browsers and Node: `readWaveform(json)` (audiowaveform JSON to 0..1 per point), `waveformBars(peaks, n)`,
+  `parseVtt(text)`, `activeCues(cues, t)`, `plainCueText(text)`, `readChapters(json)`, `chapterAt(chapters, t)`.
+- `@imagepp/node`: `tracks(id)`, `getTrack(id, track)`, `saveSubtitles(id, track, text, { lang, label, kind,
+  default })` (WebVTT or SubRip), `saveChapters(id, chapters | vttText, { track })`, `deleteTrack(id, track)`.
+- `@imagepp/react`: `<Video subtitles={[{ track, lang, label, kind, default, src }]} chapters>` renders
+  `<track>` elements (and `crossOrigin="anonymous"`); `<Audio scrubber>` draws the waveform data on a canvas
+  above the player that follows it and jumps on click / drag / arrow keys; `trackElements()`, `<WaveScrubber>`.
+- C++ client 0.8.0: `waveformDataUrl`, `subtitlesUrl`, `chaptersUrl`, `tracks`, `getTrack`, `saveSubtitles`,
+  `saveChapters`, `deleteTrack`.
+
+### Changed
+- Every package is 0.15.0 and depends on `^0.15.0` of the others.
+
 ## [0.14.0] - 2026-12-24
 
 For imagepp server 0.22.0. Timeline pictures (one sprite sheet + its WebVTT).

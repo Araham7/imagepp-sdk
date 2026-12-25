@@ -71,6 +71,12 @@ ip.posterUrl(clip.id, "w_640,so_2");                       // .../w_640,so_2,f_j
 ip.streamUrl(clip.id);                                     // .../sp_hls/<id> (HLS playlist), "dash" for DASH
 ip.spriteUrl(clip.id, 120);                                // .../fl_sprite,w_120/<id> (timeline pictures in one sheet, imagepp 0.22)
 ip.spriteVttUrl(clip.id, 120);                             // .../fl_sprite,w_120,f_vtt/<id> (their WebVTT)
+ip.waveformDataUrl(clip.id, 1200);                         // .../fl_waveform,f_json,w_1200/<id> (imagepp 0.24)
+co_await ip.saveSubtitles(clip.id, "en", vttText, "en", "English");             // WebVTT or SubRip (0.24)
+co_await ip.saveChapters(clip.id, axios::arr(axios::obj("start", 0, "title", "Intro")));
+ip.subtitlesUrl(clip.id, "en");                            // .../fl_subtitles:en/<id>; chaptersUrl(id, true): JSON
+auto list = co_await ip.tracks(clip.id);                   // [{"id","kind","lang","label","default","cues","url"}]; getTrack(id, "en") adds "text"
+co_await ip.deleteTrack(clip.id, "en");                    // (client 0.8.0)
 auto vids = co_await ip.list({.kind = "video"});
 ```
 

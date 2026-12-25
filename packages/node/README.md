@@ -35,6 +35,12 @@ await imagepp.saveMapping("old", { origin: "https://old-site.example.com/media/"
 // /img/w_400/@old/products/shoe.jpg is fetched from the old site once, then served by imagepp
 
 // imagepp 0.21: the video jobs themselves, and a token for the Media Library inside your page
+// imagepp 0.24: subtitles (WebVTT or SubRip) and chapters
+await imagepp.saveSubtitles("clip", "hi", srtText, { lang: "hi", label: "Hindi" });   // the first one is the default
+await imagepp.saveChapters("clip", [{ start: 0, title: "Intro" }, { start: "1:30", title: "Demo" }]);
+const tracks = await imagepp.tracks("clip");          // [{ id, kind, lang, label, default, cues, url }]
+const hi = await imagepp.getTrack("clip", "hi");      // + text (and chapters for a chapters track)
+await imagepp.deleteTrack("clip", "hi");
 const jobs = await imagepp.mediaJobsList();                     // [{ key, imageId, transformation, state, progress, error, … }]
 await imagepp.retryMediaJob(jobs[0].key);                       // a failed one again; cancelMediaJob(key) takes a waiting one out
 app.get("/api/imagepp/embed-token", async (req, res) =>         // (your own login check first)
