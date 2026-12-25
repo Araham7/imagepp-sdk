@@ -223,6 +223,24 @@ class Client {
     // 0 = the server's 160) and its WebVTT (which part of the sheet shows which time, #xywh=)
     std::string spriteUrl(const std::string &id, int width = 0, int version = 0) const;
     std::string spriteVttUrl(const std::string &id, int width = 0, int version = 0) const;
+    // imagepp 0.24: the waveform as data for a scrub bar (fl_waveform,f_json: audiowaveform JSON; points
+    // 16..4000, 0 = the server's 800), a subtitle track as WebVTT (track "" = the file's default one),
+    // the chapters as WebVTT or JSON ({"chapters": [{"start", "end", "title"}]})
+    std::string waveformDataUrl(const std::string &id, int points = 0, int version = 0) const;
+    std::string subtitlesUrl(const std::string &id, const std::string &track = "") const;
+    std::string chaptersUrl(const std::string &id, bool json = false) const;
+
+    // ---- subtitles and chapters (imagepp 0.24)
+    Pending<Json> tracks(const std::string &id) const;  // [{"id", "kind", "lang", "label", "default", "cues", "url"}] (read)
+    Pending<Json> getTrack(const std::string &id, const std::string &track) const;  // + "text" (and "chapters") (read)
+    // WebVTT or SubRip text (max 512 KB) as the track `track` (a-z 0-9 _ -); kind "subtitles" | "captions";
+    // isDefault: 1 = make it the default one, 0 = not, -1 = keep it as it is (the first track is the default) (write)
+    Pending<Json> saveSubtitles(const std::string &id, const std::string &track, const std::string &text, const std::string &lang = "",
+                                const std::string &label = "", const std::string &kind = "subtitles", int isDefault = -1) const;
+    // [{"start": 0, "title": "Intro"}, {"start": "1:30", "end": 200, "title": "Demo"}] (seconds or "1:30";
+    // a missing end is the next start / the end of the file). One chapter list per file. (write)
+    Pending<Json> saveChapters(const std::string &id, const Json &chapters, const std::string &track = "chapters") const;
+    Pending<bool> deleteTrack(const std::string &id, const std::string &track) const;  // (write)
 
     // ---- video jobs and the Media Library inside a page (imagepp 0.21)
     // [{"key", "imageId", "transformation", "state" (waiting | active | done | failed; active = running now), "error",

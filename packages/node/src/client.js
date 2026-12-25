@@ -533,6 +533,59 @@ export class Imagepp {
   }
 
   /**
+   * The subtitles and chapters of a video / sound, without their text (imagepp 0.24, read).
+   * @param {string} id
+   * @returns {Promise<{ id: string, kind: "subtitles" | "captions" | "chapters", lang: string, label: string, default: boolean, cues: number, url: string }[]>}
+   */
+  async tracks(id) {
+    return (await this.request("GET", `/api/v1/images/${encodeURIComponent(id)}/tracks`)).tracks || [];
+  }
+
+  /**
+   * One track with its WebVTT ("text"); chapters also as "chapters" (imagepp 0.24, read).
+   * @param {string} id
+   * @param {string} track
+   */
+  getTrack(id, track) {
+    return this.request("GET", `/api/v1/images/${encodeURIComponent(id)}/tracks/${encodeURIComponent(track)}`);
+  }
+
+  /**
+   * Add or replace subtitles (WebVTT or SubRip text) on a video / sound (imagepp 0.24, write). The first
+   * subtitle track becomes the default one; default: true moves the mark.
+   *   await ipp.saveSubtitles("clip", "hi", srtText, { lang: "hi", label: "Hindi" })
+   * @param {string} id
+   * @param {string} track a-z 0-9 _ - (1-32): its name in /img/fl_subtitles:<track>/<id>
+   * @param {string} text the file's text (max 512 KB)
+   * @param {{ lang?: string, label?: string, kind?: "subtitles" | "captions", default?: boolean }} [o]
+   */
+  saveSubtitles(id, track, text, o = {}) {
+    const body = { kind: o.kind || "subtitles", text };
+    if (o.lang !== undefined) body.lang = o.lang;
+    if (o.label !== undefined) body.label = o.label;
+    if (o.default !== undefined) body.default = !!o.default;
+    return this.request("PUT", `/api/v1/images/${encodeURIComponent(id)}/tracks/${encodeURIComponent(track)}`, { json: body });
+  }
+
+  /**
+   * Set the chapters of a video / sound (imagepp 0.24, write): a list (start in seconds or "1:30", end
+   * optional: the next start, the last one at the end of the file) or WebVTT text. One list per file.
+   *   await ipp.saveChapters("clip", [{ start: 0, title: "Intro" }, { start: "1:30", title: "Demo" }])
+   * @param {string} id
+   * @param {{ start: number | string, end?: number | string, title: string }[] | string} chapters
+   * @param {{ track?: string }} [o] the track's name (default "chapters")
+   */
+  saveChapters(id, chapters, o = {}) {
+    const body = typeof chapters === "string" ? { kind: "chapters", text: chapters } : { kind: "chapters", chapters };
+    return this.request("PUT", `/api/v1/images/${encodeURIComponent(id)}/tracks/${encodeURIComponent(o.track || "chapters")}`, { json: body });
+  }
+
+  /** Delete a track (imagepp 0.24, write). @param {string} id @param {string} track */
+  async deleteTrack(id, track) {
+    await this.request("DELETE", `/api/v1/images/${encodeURIComponent(id)}/tracks/${encodeURIComponent(track)}`);
+  }
+
+  /**
    * A token for the Media Library inside your page (imagepp 0.21): your server calls this with its key and
    * gives the token to <MediaLibrary getToken> (or the loader's getToken). The origin must be in the
    * server's EMBED_ORIGINS; the token is a session of ttl seconds (60 to 14400, default 1800) for this key.

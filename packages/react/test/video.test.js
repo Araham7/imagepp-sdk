@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ImageppProvider, Video, Audio, videoSources, sniffType, validateFile, mediaKind, UploadQueue } from "../src/index.js";
+import { ImageppProvider, Video, Audio, videoSources, trackElements, sniffType, validateFile, mediaKind, UploadQueue } from "../src/index.js";
 import { mediaThumb } from "../src/widget.js";
 import { defaultLabels } from "../src/labels.js";
 
@@ -52,6 +52,26 @@ test("<Audio>: the stored file, formats, waveform", () => {
   assert.ok(html.includes(`src="${B}/img/fl_waveform,w_600,h_80,co_4f46e5,f_png/song"`), html);
   assert.ok(html.includes(`<source src="${B}/img/br_128k,f_opus/song" type="audio/ogg; codecs=opus"/>`), html);
   assert.ok(html.includes(`<source src="${B}/img/br_128k,f_mp3/song"`), html);
+});
+
+test("<Video> subtitles + chapters, <Audio scrubber> (imagepp 0.24)", () => {
+  const html = render(
+    h(Video, { id: "clip", subtitles: [{ track: "en", lang: "en", label: "English", default: true }, { track: "hi", lang: "hi", kind: "captions" }], chapters: true }),
+  );
+  assert.match(html, /crossorigin="anonymous"/i, html);
+  assert.ok(html.includes(`<track kind="subtitles" src="${B}/img/fl_subtitles:en/clip" srcLang="en" label="English" default=""/>`), html);
+  assert.ok(html.includes(`<track kind="captions" src="${B}/img/fl_subtitles:hi/clip" srcLang="hi" label="hi"/>`), html);
+  assert.ok(html.includes(`<track kind="chapters" src="${B}/img/fl_chapters/clip"/>`), html);
+  assert.doesNotMatch(render(h(Video, { id: "clip" })), /crossorigin|<track/i);
+  const t = trackElements(B, "clip", [{ src: "https://x/signed.vtt", lang: "fr" }], "https://x/ch.vtt");
+  assert.deepEqual(t.map((x) => [x.kind, x.src]), [
+    ["subtitles", "https://x/signed.vtt"],
+    ["chapters", "https://x/ch.vtt"],
+  ]);
+  const a = render(h(Audio, { id: "song", scrubber: { points: 600, height: 60 } }));
+  assert.match(a, /^<div><canvas role="slider" tabindex="0" aria-label="Position"/i, a);
+  assert.match(a, /data-peaks="loading"/, a);
+  assert.ok(a.includes(`<audio controls="" preload="metadata" src="${B}/img/song"></audio>`), a);
 });
 
 const blob = (bytes) => new Blob([new Uint8Array(bytes)]);

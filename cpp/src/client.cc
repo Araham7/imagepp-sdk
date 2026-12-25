@@ -607,6 +607,60 @@ std::string spriteText(int width, bool vtt) {
 std::string Client::spriteUrl(const std::string &id, int width, int version) const { return url(id, spriteText(width, false), version); }
 std::string Client::spriteVttUrl(const std::string &id, int width, int version) const { return url(id, spriteText(width, true), version); }
 
+// ------------------------------------------------------------------ subtitles, chapters, waveform data (0.24)
+
+namespace {
+void checkTrack(const std::string &t) {
+    static const std::regex re("^[a-z0-9][a-z0-9_-]{0,31}$");
+    if (!std::regex_match(t, re)) throw std::invalid_argument("imagepp: a track name is a-z, 0-9, _ and - (1-32)");
+}
+std::string tracksPath(const std::string &base, const std::string &id, const std::string &track) {
+    return base + "/api/v1/images/" + axios::encodeURIComponent(id) + "/tracks" + (track.empty() ? "" : "/" + axios::encodeURIComponent(track));
+}
+}  // namespace
+
+std::string Client::waveformDataUrl(const std::string &id, int points, int version) const {
+    if (points && (points < 16 || points > 4000)) throw std::invalid_argument("waveformDataUrl: points 16..4000, 0 = default");
+    return url(id, std::string("fl_waveform,f_json") + (points ? ",w_" + std::to_string(points) : ""), version);
+}
+std::string Client::subtitlesUrl(const std::string &id, const std::string &track) const {
+    if (!track.empty()) checkTrack(track);
+    return url(id, track.empty() ? "fl_subtitles" : "fl_subtitles:" + track, 0);
+}
+std::string Client::chaptersUrl(const std::string &id, bool json) const { return url(id, json ? "fl_chapters,f_json" : "fl_chapters", 0); }
+
+Pending<Json> Client::tracks(const std::string &id) const {
+    return {axios::get(tracksPath(base_, id, ""), cfg()), [](const axios::Response &r) {
+                Json d = jsonOf(r);
+                return d.isMember("tracks") ? d["tracks"] : Json(::Json::arrayValue);
+            }};
+}
+Pending<Json> Client::getTrack(const std::string &id, const std::string &track) const {
+    checkTrack(track);
+    return {axios::get(tracksPath(base_, id, track), cfg()), jsonOf};
+}
+Pending<Json> Client::saveSubtitles(const std::string &id, const std::string &track, const std::string &text, const std::string &lang,
+                                    const std::string &label, const std::string &kind, int isDefault) const {
+    checkTrack(track);
+    if (kind != "subtitles" && kind != "captions") throw std::invalid_argument("saveSubtitles: kind \"subtitles\" or \"captions\"");
+    Json body = axios::obj("kind", kind, "text", text);
+    if (!lang.empty()) body["lang"] = lang;
+    if (!label.empty()) body["label"] = label;
+    if (isDefault >= 0) body["default"] = isDefault > 0;
+    return {axios::put(tracksPath(base_, id, track), body, cfg()), jsonOf};
+}
+Pending<Json> Client::saveChapters(const std::string &id, const Json &chapters, const std::string &track) const {
+    checkTrack(track);
+    if (!chapters.isArray()) throw std::invalid_argument("saveChapters: an array like [{\"start\": 0, \"title\": \"Intro\"}]");
+    Json body = axios::obj("kind", "chapters");
+    body["chapters"] = chapters;
+    return {axios::put(tracksPath(base_, id, track), body, cfg()), jsonOf};
+}
+Pending<bool> Client::deleteTrack(const std::string &id, const std::string &track) const {
+    checkTrack(track);
+    return {axios::del(tracksPath(base_, id, track), cfg()), [](const axios::Response &) { return true; }};
+}
+
 Pending<Json> Client::ai() const { return {axios::get(base_ + "/api/v1/ai", cfg()), jsonOf}; }
 
 Pending<Json> Client::analyze(const std::string &id, const std::vector<std::string> &tasks, bool apply) const {

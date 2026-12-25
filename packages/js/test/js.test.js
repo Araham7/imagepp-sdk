@@ -17,6 +17,16 @@ import {
   parseSpriteVtt,
   spriteCueAt,
   spriteCueStyle,
+  waveformDataUrl,
+  subtitlesUrl,
+  chaptersUrl,
+  parseVtt,
+  activeCues,
+  readChapters,
+  chapterAt,
+  readWaveform,
+  waveformBars,
+  plainCueText,
 } from "../src/index.js";
 
 const B = "https://img.example.com";
@@ -295,4 +305,41 @@ test("timeline pictures: sprite sheet + WebVTT (imagepp 0.22)", () => {
   const st = spriteCueStyle(s, spriteCueAt(s, 0.2), 80);
   assert.deepEqual([st.width, st.height, st.backgroundSize, st.backgroundPosition], ["80px", "60px", "160px 60px", "0px 0px"]);
   assert.equal(parseSpriteVtt("not a vtt"), null);
+});
+
+test("waveform data, subtitles and chapters (imagepp 0.24)", () => {
+  const img = createImagepp({ baseUrl: B });
+  assert.equal(img.waveformData("song"), "https://img.example.com/img/fl_waveform,f_json/song");
+  assert.equal(waveformDataUrl(B, "song", { points: 1200 }, 2), "https://img.example.com/img/v2/fl_waveform,f_json,w_1200/song");
+  for (const bad of [{ points: 8 }, { points: 4001 }, { points: 1.5 }]) assert.throws(() => waveformDataUrl(B, "song", bad), RangeError);
+  assert.equal(img.subtitles("clip"), "https://img.example.com/img/fl_subtitles/clip");
+  assert.equal(subtitlesUrl(B, "clip", "hi-sdh"), "https://img.example.com/img/fl_subtitles:hi-sdh/clip");
+  assert.throws(() => subtitlesUrl(B, "clip", "Hindi!"), RangeError);
+  assert.equal(img.chapters("clip"), "https://img.example.com/img/fl_chapters/clip");
+  assert.equal(chaptersUrl(B, "clip", { format: "json" }), "https://img.example.com/img/fl_chapters,f_json/clip");
+  assert.throws(() => chaptersUrl(B, "clip", { format: "srt" }), RangeError);
+
+  const cues = parseVtt("\uFEFFWEBVTT\r\n\r\nintro\r\n00:00:02.000 --> 00:00:03.000 align:start\r\nTwo\r\n\r\n00:00.500 --> 00:02.500\r\n<v Ana>Hello</v> &amp; bye\r\n");
+  assert.deepEqual(
+    cues.map((c) => [c.start, c.end, c.id, c.text]),
+    [
+      [0.5, 2.5, "", "Hello & bye"],
+      [2, 3, "intro", "Two"],
+    ],
+  );
+  assert.equal(parseVtt("WEBVTT\n\n00:00.000 --> 00:01.000\n<b>x</b>\n", { plain: false })[0].text, "<b>x</b>");
+  assert.deepEqual(parseVtt("not vtt"), []);
+  assert.deepEqual(activeCues(cues, 2.2).map((c) => c.text), ["Hello & bye", "Two"]);
+  assert.equal(plainCueText("<i>a</i> &lt;b&gt;"), "a <b>");
+  const ch = readChapters({ chapters: [{ start: 5, end: 9, title: "B" }, { start: 0, end: 5, title: "A" }, { title: "bad" }] });
+  assert.deepEqual(ch.map((c) => c.title), ["A", "B"]);
+  assert.equal(chapterAt(ch, 6).title, "B");
+  assert.equal(chapterAt(ch, -1), null);
+
+  const w = readWaveform({ version: 2, channels: 1, bits: 8, data: [-10, 20, -64, 32, 0, 0] });
+  assert.equal(w.length, 3);
+  assert.ok(Math.abs(w[1] - 0.9) < 1e-6 && Math.abs(w[0] - 0.9 * (20 / 64)) < 1e-6 && w[2] === 0, String(w));
+  assert.equal(readWaveform({ bits: 8, data: [-128, 127] }, { normalize: false })[0], 1);
+  assert.equal(readWaveform({ data: [] }), null);
+  assert.deepEqual([...waveformBars(new Float32Array([0.1, 0.5, 0.2, 0.9]), 2)].map((x) => Math.round(x * 10)), [5, 9]);
 });

@@ -70,6 +70,10 @@ ip.url(clip.id, "w_640,du_10,f_mp4");                      // a transcode
 ip.posterUrl(clip.id, "w_640,so_2");                       // .../w_640,so_2,f_jpg/<id>
 ip.streamUrl(clip.id);                                     // .../sp_hls/<id> (HLS playlist), "dash" for DASH
 ip.spriteVttUrl(clip.id, 120);                             // .../fl_sprite,w_120,f_vtt/<id> (timeline pictures, imagepp 0.22)
+ip.waveformDataUrl(clip.id, 1200);                         // .../fl_waveform,f_json,w_1200/<id> (imagepp 0.24)
+co_await ip.saveSubtitles(clip.id, "en", vttText, "en", "English");             // WebVTT or SubRip (0.24)
+co_await ip.saveChapters(clip.id, axios::arr(axios::obj("start", 0, "title", "Intro")));
+ip.subtitlesUrl(clip.id, "en");                            // .../fl_subtitles:en/<id>; chaptersUrl(id, true): JSON
 auto vids = co_await ip.list({.kind = "video"});
 ```
 
