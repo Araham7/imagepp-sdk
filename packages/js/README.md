@@ -1,7 +1,7 @@
 # @imagepp/js
 
 Build [imagepp](https://github.com/Araham7/imagepp) image URLs: transformations, responsive `srcset`,
-initials avatars. Browser + Node, ES modules, no dependencies, **no secrets** (signing is in `@imagepp/node`).
+initials avatars, and a [Next.js image loader](#nextjs-nextimage-sdk-016). Browser + Node, ES modules, no dependencies, **no secrets** (signing is in `@imagepp/node`).
 
 ```bash
 npm install @imagepp/js
@@ -30,6 +30,60 @@ with `crop: "pad"`), `angle` (-360..360), `color`, `effects` (see below; `effect
 `dpr` (1–4 or `"auto"`), `format` (`jpg png webp avif gif auto`), `quality`, `defaultImage`, `named`, `raw`,
 and with imagepp 0.11 `page`, `density`, `animated` (see below).
 Bad values throw `RangeError`.
+
+### Next.js (next/image, SDK 0.16+)
+
+Like Cloudinary's loader: every `<Image>` in a Next.js app gets its pictures from imagepp. Next asks for
+one URL per width (its `srcset`); imagepp resizes, picks AVIF / WebP and caches. Tested with Next.js 16.
+
+```js
+// next.config.mjs
+export default { images: { loader: "custom", loaderFile: "./imagepp-loader.js" } };
+```
+
+```js
+// imagepp-loader.js
+"use client";
+import { imageppLoader } from "@imagepp/js/next";
+export default imageppLoader({ baseUrl: process.env.NEXT_PUBLIC_IMAGEPP_URL });
+```
+
+```jsx
+<Image src="q3ZtV0b-8kLx_2Pa" alt="" width={800} height={600} />
+// srcset: …/img/w_640,c_limit,f_auto,q_auto/q3ZtV0b-8kLx_2Pa 640w, …/img/w_750,… 750w, …
+<Image src="c_fill,w_300,h_300,g_face,e_grayscale/q3ZtV0b-8kLx_2Pa" alt="" width={300} height={300} />
+// …/img/w_384,c_fill,h_384,g_face,e_grayscale,f_auto,q_auto/… 1x (a height given with w_ keeps the shape)
+```
+
+`src` can be an id, `v3/<id>` (one version, cached forever), `<transformation>/<id>` (your own
+crop, effects, layers or `t_<name>`), `@mapping/<path>`, `initials:<name>`, or a full imagepp URL on the
+same `baseUrl` (as `img.url()` builds it). Next's width always wins over a `w_` in `src`, and `dpr_` is
+dropped (Next's widths already count the screen density). Any other `src` (`/logo.png`, another site)
+comes back unchanged; set `others: "error"` to throw instead.
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `baseUrl` | (needed) | your imagepp server |
+| `crop` | `"limit"` | `c_` when `src` has none: `limit` never enlarges a small picture; also `scale fit mfit`, or `null` |
+| `format` | `"auto"` | `f_` when `src` has none: `auto webp avif jpg png`, or `null` |
+| `quality` | `"auto"` | `q_` when `<Image>` has no `quality` prop and `src` has no `q_`; 1–100, `"auto"`, `null` |
+| `transformation` | none | text or options added to every picture (a watermark layer, `e_sharpen` …); `src` wins |
+| `others` | `"keep"` | a `src` that isn't imagepp's: `"keep"` it or `"error"` |
+
+With `t_<name>` in `src` the named transformation decides crop, format and quality; only the width (and a
+`quality` prop) is added. Good to know:
+
+- **Behind a CDN**, `f_auto` needs a cache that splits by the `Accept` header (see imagepp's "f_auto behind a
+  CDN"). If yours can't, use `imageppLoader({ baseUrl, format: "webp" })`: every URL is then one picture.
+- **Signed delivery**: the loader runs in the browser, so it can't sign. With `SIGNED_DELIVERY=transforms`
+  use a named transformation saved with `allowUnsigned` (`src="t_card/<id>"`); with `SIGNED_DELIVERY=all`
+  it can't work.
+- Next.js 16 accepts only the `quality` values listed in `images.qualities` (default `[75]`), so list the
+  ones you use there. `images.remotePatterns` and the other Next optimizer settings don't apply to a custom loader.
+- Per image instead of the whole app: `<Image loader={imageppLoader({ baseUrl })} …>` in a client
+  component. `nextImageUrl(options, { src, width, quality })` is the same function without the binding.
+
+A whole app is in [examples/nextjs](../../examples/nextjs).
 
 ### Upload mappings (imagepp 0.20+)
 

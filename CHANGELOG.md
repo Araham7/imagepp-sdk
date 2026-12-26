@@ -5,6 +5,23 @@ starts at 0.1.0 and works with imagepp server 0.8.0+.
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-26
+
+For imagepp server 0.24.0+. A Next.js image loader, like Cloudinary's.
+
+### Added
+- `@imagepp/js/next` (also exported from `@imagepp/js`): `imageppLoader({ baseUrl, crop, format, quality,
+  transformation, others })` for `next/image`'s `loaderFile` or `loader` prop, and `nextImageUrl()`.
+  Next's width becomes `w_`; `c_limit,f_auto,q_auto` by default; `src` can be an id, `v<n>/<id>`, your own
+  transformation and layers before the id, `t_<name>`, `@mapping/<path>`, `initials:<name>` or a full imagepp
+  URL; other `src` come back unchanged. Signed URLs throw (the loader can't sign in the browser).
+- `examples/nextjs`: a Next.js 16 App Router page served through the loader.
+- Tests: the loader's URLs (`packages/js/test/next.test.js`) and, against a real server, that imagepp
+  answers them with 200 and AVIF / WebP.
+
+### Changed
+- Every package is 0.16.0 and depends on `^0.16.0` of the others.
+
 ## [0.15.1] - 2026-12-26
 
 For imagepp server 0.27.0+. Uploads of bytes that are already stored now say how many copies there are.

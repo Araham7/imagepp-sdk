@@ -1,12 +1,13 @@
 {
   "name": "@imagepp/js",
-  "version": "0.15.1",
-  "description": "Build imagepp image URLs: transformations, srcset, initials avatars. Browser + Node, no dependencies.",
+  "version": "0.16.0",
+  "description": "Build imagepp image URLs: transformations, srcset, initials avatars, a Next.js image loader. Browser + Node, no dependencies.",
   "license": "MIT",
   "type": "module",
   "main": "./src/index.js",
   "exports": {
-    ".": "./src/index.js"
+    ".": "./src/index.js",
+    "./next": "./src/next.js"
   },
   "files": [
     "src",
@@ -20,7 +21,8 @@
     "cloudinary",
     "avatar",
     "cdn",
-    "resize"
+    "resize",
+    "nextjs"
   ],
   "repository": {
     "type": "git",

@@ -10,6 +10,7 @@ export * from "./transform.js";
 export * from "./url.js";
 export * from "./sprite.js";
 export * from "./tracks.js";
+export * from "./next.js";
 
 /** @typedef {import("./types.js").ImageRecord} ImageRecord */
 /** @typedef {import("./types.js").ImageList} ImageList */

@@ -9,14 +9,14 @@ step) plus a C++ client for [Express++](https://github.com/Araham7/expresspp) se
 
 | Package | Where it runs | What it does |
 |---------|---------------|--------------|
-| [`@imagepp/js`](packages/js) | browser + Node | build image URLs: transformations, srcset, initials avatars (no secrets) |
+| [`@imagepp/js`](packages/js) | browser + Node | build image URLs: transformations, srcset, initials avatars (no secrets), and a [Next.js `next/image` loader](packages/js#nextjs-nextimage-sdk-016) |
 | [`@imagepp/node`](packages/node) | your backend | the whole API: upload, search, organize, trash, versions, signed URLs, signed browser uploads |
 | [`@imagepp/react`](packages/react) | your frontend | `<Image>` (srcset, AVIF/WebP, lazy, blurred placeholder), `<Avatar>` (face crop, initials fallback), and `<UploadWidget>` / `<AvatarUploader>` (drag-drop, paste, camera, crop, edit: mark / blur / pixelate / remove, progress, cancel, retry) |
 | [`@imagepp/cli`](packages/cli) | your terminal | `imagepp upload ./photos --folder avatars`, search, move, `imagepp backup ./dir` |
 | [`imagepp-client`](cpp) | Express++ / Drogon / C++ | the API from C++, `co_await` or blocking, on [axiospp](https://github.com/Araham7/axiospp) |
 
-**Versions:** every package is 0.15.1 (C++ client 0.8.1) and works with imagepp server 0.24.0 or newer
-(`duplicateCount` needs 0.27.0+); 0.15.0 matches imagepp 0.24.0 and 0.14.0 matches imagepp 0.22.0 (timeline pictures). The per-release list is in [CHANGELOG.md](CHANGELOG.md).
+**Versions:** every package is 0.16.0 (C++ client 0.8.1) and works with imagepp server 0.24.0 or newer
+(`duplicateCount` needs 0.27.0+); 0.16.0 adds the Next.js loader; 0.15.0 matches imagepp 0.24.0 and 0.14.0 matches imagepp 0.22.0 (timeline pictures). The per-release list is in [CHANGELOG.md](CHANGELOG.md).
 
 ## How the pieces fit
 

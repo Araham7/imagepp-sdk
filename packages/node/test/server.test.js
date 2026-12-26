@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { Imagepp, ImageppError, verifyWebhook } from "../src/index.js";
+import { imageppLoader } from "@imagepp/js/next";
 
 const BIN = process.env.IMAGEPP_BIN;
 const FIX = process.env.IMAGEPP_FIXTURES; // imagepp/tests/fixtures
@@ -436,4 +437,25 @@ test("editing an uploaded image: signReplace + ifVersion (imagepp 0.17)", { skip
   await assert.rejects(app.replace(img.id, join(FIX, "photo.jpg"), { ifVersion: 1 }), (e) => e.status === 409);
   assert.equal((await app.replace(img.id, join(FIX, "photo.jpg"), { ifVersion: 2 })).version, 3);
   assert.equal((await app.replace(img.id, join(FIX, "photo.jpg"))).version, 4, "old call style still works");
+});
+
+test("Next.js loader URLs are what the server takes (SDK 0.16)", { skip }, async () => {
+  const face = await app.upload(readFileSync(join(FIX, "face.jpg")), { filename: "face.jpg", onDuplicate: "allow" });
+  await app.upload(readFileSync(join(FIX, "logo.png")), { filename: "logo.png", id: "sdk-logo-next", onDuplicate: "allow" });
+  const load = imageppLoader({ baseUrl: base });
+  const webp = imageppLoader({ baseUrl: base, format: "webp", quality: 70 });
+  for (const [url, type] of [
+    [load({ src: face.id, width: 640 }), /^image\/(avif|webp)$/],
+    [load({ src: `v1/${face.id}`, width: 96, quality: 60 }), /^image\/(avif|webp)$/],
+    [load({ src: `c_fill,w_300,h_300,g_face,e_grayscale/${face.id}`, width: 128 }), /^image\/(avif|webp)$/],
+    [load({ src: `w_400/l_sdk-logo-next,g_south_east/${face.id}`, width: 256 }), /^image\/(avif|webp)$/],
+    [load({ src: app.url(face.id, { transformation: { width: 50, effect: "sepia" } }), width: 64 }), /^image\/(avif|webp)$/],
+    [load({ src: "initials:Ana Roy", width: 96 }), null],
+    [webp({ src: face.id, width: 320 }), /^image\/webp$/],
+  ]) {
+    const r = await fetch(url, { headers: { Accept: "image/avif,image/webp,*/*" } });
+    const body = Buffer.from(await r.arrayBuffer());
+    assert.equal(r.status, 200, `${url} -> ${r.status} ${body}`);
+    if (type) assert.match(r.headers.get("content-type"), type, url);
+  }
 });
